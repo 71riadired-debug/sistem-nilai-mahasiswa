@@ -187,7 +187,7 @@ fun DashboardScreen(
                                 KpiStatCard(
                                     title = stringResource(R.string.kpi_average_score),
                                     value = GradeHelper.formatScore(stats.averageScore),
-                                    subtitle = "Grade rata-rata ${GradeHelper.computeGradeLetter(stats.averageScore)}",
+                                    subtitle = "Grade rata-rata ${GradeHelper.computeGradeLetter(stats.averageScore, uiState.settings.schema)}",
                                     icon = Icons.AutoMirrored.Rounded.TrendingUp,
                                     accentColor = SlateTealSecondary,
                                     accentContainer = SlateTealContainer,

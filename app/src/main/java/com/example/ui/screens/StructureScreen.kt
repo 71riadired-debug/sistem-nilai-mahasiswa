@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Grading
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Grading
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Person
@@ -88,6 +88,11 @@ fun StructureScreen(
     var minD by remember { mutableStateOf(schema.minD.toString()) }
     var kkm by remember { mutableStateOf(schema.kkm.toString()) }
 
+    var studentNim by remember { mutableStateOf("") }
+    var studentNama by remember { mutableStateOf("") }
+    var studentPassword by remember { mutableStateOf("") }
+    var showStudentPassword by remember { mutableStateOf(false) }
+
     LaunchedEffect(schema) {
         labelTugas = schema.labelTugas
         weightTugas = schema.weightTugas.toString()
@@ -127,7 +132,8 @@ fun StructureScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 760.dp),
+                .widthIn(max = 760.dp)
+                .testTag("structure_lazy_column"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -258,7 +264,7 @@ fun StructureScreen(
                             title = "Batas Konversi Grade & KKM",
                             trailing = {
                                 Icon(
-                                    Icons.Rounded.Grading,
+                                    Icons.AutoMirrored.Rounded.Grading,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp),
@@ -338,11 +344,6 @@ fun StructureScreen(
 
             // Student Accounts Management
             item {
-                var nim by remember { mutableStateOf("") }
-                var nama by remember { mutableStateOf("") }
-                var password by remember { mutableStateOf("") }
-                var showPassword by remember { mutableStateOf(false) }
-
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
@@ -376,8 +377,8 @@ fun StructureScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedTextField(
-                            value = nim,
-                            onValueChange = { nim = it },
+                            value = studentNim,
+                            onValueChange = { studentNim = it },
                             label = { Text("NIM Mahasiswa") },
                             leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
                             singleLine = true,
@@ -386,8 +387,8 @@ fun StructureScreen(
                                 .testTag("structure_student_nim_input"),
                         )
                         OutlinedTextField(
-                            value = nama,
-                            onValueChange = { nama = it },
+                            value = studentNama,
+                            onValueChange = { studentNama = it },
                             label = { Text("Nama Mahasiswa") },
                             leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                             singleLine = true,
@@ -396,19 +397,19 @@ fun StructureScreen(
                                 .testTag("structure_student_name_input"),
                         )
                         OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
+                            value = studentPassword,
+                            onValueChange = { studentPassword = it },
                             label = { Text("Password (min. 6 karakter)") },
                             leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
                             trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
+                                IconButton(onClick = { showStudentPassword = !showStudentPassword }) {
                                     Icon(
-                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
+                                        imageVector = if (showStudentPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (showStudentPassword) "Sembunyikan password" else "Tampilkan password",
                                     )
                                 }
                             },
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            visualTransformation = if (showStudentPassword) VisualTransformation.None else PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -432,10 +433,10 @@ fun StructureScreen(
 
                         Button(
                             onClick = {
-                                onUpsertStudentAccount(nim, nama, password)
-                                password = ""
+                                onUpsertStudentAccount(studentNim, studentNama, studentPassword)
+                                studentPassword = ""
                             },
-                            enabled = !uiState.isSavingStudentAccount && nim.isNotBlank() && nama.isNotBlank() && password.length >= 6,
+                            enabled = !uiState.isSavingStudentAccount && studentNim.isNotBlank() && studentNama.isNotBlank() && studentPassword.length >= 6,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("structure_save_student_button"),

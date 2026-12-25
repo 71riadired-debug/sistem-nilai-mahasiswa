@@ -127,7 +127,9 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
         viewModel.events.collect { event ->
             when (event) {
                 is UiEvent.ShowMessage -> {
-                    snackbarHostState.showSnackbar(event.text)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(event.text)
+                    }
                 }
                 is UiEvent.ShareCsv -> {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -161,7 +163,6 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                     onTestAndSave = viewModel::testAndSaveConnection,
                     onDisconnect = viewModel::disconnectSheets,
                     onSwitchToLocal = viewModel::switchToLocalMode,
-                    onUpsertStudentAccount = viewModel::upsertStudentAccount,
                     onShowMessage = { msg ->
                         coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                     },
@@ -325,7 +326,6 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 onTestAndSave = viewModel::testAndSaveConnection,
                                 onDisconnect = viewModel::disconnectSheets,
                                 onSwitchToLocal = viewModel::switchToLocalMode,
-                                onUpsertStudentAccount = viewModel::upsertStudentAccount,
                                 onShowMessage = { msg ->
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(msg)

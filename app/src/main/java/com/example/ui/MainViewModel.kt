@@ -151,7 +151,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<UiEvent>()
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
     private var lastCheckedMode: StorageMode? = null
@@ -281,8 +281,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             showPreLoginSetup = false,
                         )
                     }
-                    _events.emit(UiEvent.ShowMessage("Akun Admin aktif! Selamat datang, ${result.data.nama}."))
                     syncData(silent = true)
+                    _events.tryEmit(UiEvent.ShowMessage("Akun Admin aktif! Selamat datang, ${result.data.nama}."))
                 }
                 is GasResult.Error -> {
                     _uiState.update { it.copy(isAuthLoading = false, authError = result.message) }
@@ -318,8 +318,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             showPreLoginSetup = false,
                         )
                     }
-                    _events.emit(UiEvent.ShowMessage("Selamat datang, ${result.data.nama}!"))
                     syncData(silent = true)
+                    _events.tryEmit(UiEvent.ShowMessage("Selamat datang, ${result.data.nama}!"))
                 }
                 is GasResult.Error -> {
                     _uiState.update { it.copy(isAuthLoading = false, authError = result.message) }
@@ -348,7 +348,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     dashboardSemesterFilter = MainUiState.FILTER_ALL,
                 )
             }
-            _events.emit(UiEvent.ShowMessage("Anda telah keluar dari akun."))
+            _events.tryEmit(UiEvent.ShowMessage("Anda telah keluar dari akun."))
         }
     }
 
@@ -476,6 +476,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             isSyncing = false,
+                            allGrades = result.data,
                             connectionState = if (settings.isCloudMode) ConnectionState.CONNECTED else ConnectionState.LOCAL_ACTIVE,
                             errorBanner = null,
                         )

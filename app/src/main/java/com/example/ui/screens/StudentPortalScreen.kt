@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Card
@@ -74,7 +76,8 @@ fun StudentPortalScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 720.dp),
+                .widthIn(max = 720.dp)
+                .testTag("student_portal_lazy_column"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -167,7 +170,11 @@ fun StudentPortalScreen(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "Nilai mata kuliah untuk NIM ${session?.username.orEmpty()} belum tersedia di Google Sheets.",
+                                text = if (uiState.settings.isCloudMode) {
+                                    "Nilai mata kuliah untuk NIM ${session?.username.orEmpty()} belum tersedia di Google Sheets."
+                                } else {
+                                    "Nilai mata kuliah untuk NIM ${session?.username.orEmpty()} belum ditambahkan oleh Admin."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -186,7 +193,7 @@ fun StudentPortalScreen(
                                 title = "Mata Kuliah",
                                 value = stats.totalStudents.toString(),
                                 subtitle = "Transkrip terdaftar",
-                                icon = Icons.Rounded.MenuBook,
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
                                 accentColor = EmeraldPrimary,
                                 accentContainer = EmeraldContainer,
                                 modifier = Modifier.weight(1f),
@@ -194,7 +201,7 @@ fun StudentPortalScreen(
                             KpiStatCard(
                                 title = "Rata-rata",
                                 value = GradeHelper.formatScore(stats.averageScore),
-                                subtitle = "Grade ${GradeHelper.computeGradeLetter(stats.averageScore)}",
+                                subtitle = "Grade ${GradeHelper.computeGradeLetter(stats.averageScore, uiState.settings.schema)}",
                                 icon = Icons.AutoMirrored.Rounded.TrendingUp,
                                 accentColor = SlateTealSecondary,
                                 accentContainer = SlateTealContainer,
@@ -313,7 +320,13 @@ private fun StudentReadOnlyGradeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = "${schema.labelTugas} ${GradeHelper.formatScore(grade.tugas)}",
                         fontFamily = JetBrainsMono,
