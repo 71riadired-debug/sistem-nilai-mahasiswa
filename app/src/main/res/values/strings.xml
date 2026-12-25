@@ -1,0 +1,88 @@
+<resources>
+    <string name="app_name">NilaiSheet</string>
+
+    <!-- Navigation -->
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_students">Data Nilai</string>
+    <string name="nav_setup">Setup GAS</string>
+
+    <!-- Common -->
+    <string name="action_sync">Sinkronisasi</string>
+    <string name="action_refresh">Muat Ulang</string>
+    <string name="action_add">Tambah Nilai</string>
+    <string name="action_edit">Ubah</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_copy">Salin Kode</string>
+    <string name="action_share">Bagikan</string>
+    <string name="action_export_csv">Ekspor CSV</string>
+    <string name="action_open_setup">Atur Koneksi</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_confirm_delete">Hapus Data</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">Ringkasan Nilai</string>
+    <string name="dashboard_subtitle">Database Google Sheets &amp; Apps Script</string>
+    <string name="status_connected">Terhubung ke Google Sheets</string>
+    <string name="status_disconnected">Belum Terhubung</string>
+    <string name="status_syncing">Menyinkronkan data…</string>
+    <string name="status_offline_cache">Menampilkan cache offline</string>
+    <string name="kpi_total_students">Total Data</string>
+    <string name="kpi_average_score">Rata-rata Nilai</string>
+    <string name="kpi_pass_rate">Tingkat Lulus</string>
+    <string name="kpi_highest_score">Nilai Tertinggi</string>
+    <string name="section_grade_distribution">Distribusi Grade</string>
+    <string name="section_course_average">Rata-rata per Mata Kuliah</string>
+    <string name="section_top_students">Mahasiswa Terbaik</string>
+    <string name="section_attention">Perlu Perhatian (&lt; 60)</string>
+    <string name="empty_dashboard_title">Hubungkan Database Google Sheets</string>
+    <string name="empty_dashboard_desc">Aplikasi ini membaca dan menyimpan data nilai mahasiswa langsung ke Google Sheets Anda melalui Web App Google Apps Script.</string>
+    <string name="empty_sheet_data_title">Belum Ada Data Nilai</string>
+    <string name="empty_sheet_data_desc">Koneksi berhasil, tetapi sheet masih kosong. Tambahkan data nilai pertama atau isi langsung di Google Sheets.</string>
+
+    <!-- Students Screen -->
+    <string name="students_title">Data Nilai Mahasiswa</string>
+    <string name="search_placeholder">Cari NIM, nama, atau mata kuliah…</string>
+    <string name="sort_label">Urutkan</string>
+    <string name="filter_all">Semua</string>
+    <string name="label_nim">NIM</string>
+    <string name="label_name">Nama Mahasiswa</string>
+    <string name="label_course">Mata Kuliah</string>
+    <string name="label_semester">Semester</string>
+    <string name="label_tugas">Tugas</string>
+    <string name="label_uts">UTS</string>
+    <string name="label_uas">UAS</string>
+    <string name="label_final_score">Nilai Akhir</string>
+    <string name="label_grade">Grade</string>
+    <string name="form_add_title">Tambah Nilai Mahasiswa</string>
+    <string name="form_edit_title">Ubah Nilai Mahasiswa</string>
+    <string name="delete_dialog_title">Hapus Data Nilai?</string>
+    <string name="delete_dialog_desc">Baris nilai untuk %1$s (%2$s) akan dihapus dari Google Sheets secara permanen.</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_title">Struktur &amp; Setup GAS</string>
+    <string name="setup_subtitle">Konfigurasi koneksi Google Apps Script &amp; skema sheet</string>
+    <string name="setup_url_label">URL Web App Google Apps Script</string>
+    <string name="setup_url_hint">https://script.google.com/macros/s/…/exec</string>
+    <string name="setup_token_label">API Token (Opsional)</string>
+    <string name="setup_token_hint">Harus sama dengan API_TOKEN di Code.gs</string>
+    <string name="setup_test_save">Simpan &amp; Tes Koneksi</string>
+    <string name="setup_disconnect">Putuskan Koneksi</string>
+    <string name="setup_weights_title">Bobot Penilaian (%)</string>
+    <string name="setup_schema_title">Struktur Kolom Google Sheets</string>
+    <string name="setup_script_title">Kode Google Apps Script (Code.gs)</string>
+    <string name="setup_guide_title">Panduan Deployment (5 Langkah)</string>
+    <string name="msg_script_copied">Kode Code.gs berhasil disalin ke clipboard</string>
+    <string name="msg_url_invalid">URL harus berawal https://script.google.com/macros/s/</string>
+
+    <!-- Content descriptions -->
+    <string name="cd_hero_illustration">Ilustrasi integrasi dashboard nilai mahasiswa dengan Google Sheets</string>
+    <string name="cd_sync_button">Sinkronisasi data dari Google Sheets</string>
+    <string name="cd_export_csv">Ekspor data nilai ke format CSV</string>
+    <string name="cd_clear_search">Hapus kata kunci pencarian</string>
+    <string name="cd_edit_student">Ubah data nilai mahasiswa</string>
+    <string name="cd_delete_student">Hapus data nilai mahasiswa</string>
+    <string name="cd_copy_script">Salin kode Google Apps Script</string>
+    <string name="cd_share_script">Bagikan kode Google Apps Script</string>
+</resources>

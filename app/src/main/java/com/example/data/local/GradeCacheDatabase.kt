@@ -1,0 +1,112 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import com.example.model.StudentGrade
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "cached_grades")
+data class CachedGradeEntity(
+    @PrimaryKey val cacheKey: String,
+    val remoteId: String,
+    val rowIndex: Int,
+    val nim: String,
+    val nama: String,
+    val mataKuliah: String,
+    val semester: String,
+    val tugas: Double,
+    val uts: Double,
+    val uas: Double,
+    val nilaiAkhir: Double,
+    val grade: String,
+    val updatedAt: String,
+) {
+    fun toDomain(): StudentGrade = StudentGrade(
+        id = remoteId,
+        rowIndex = rowIndex,
+        nim = nim,
+        nama = nama,
+        mataKuliah = mataKuliah,
+        semester = semester,
+        tugas = tugas,
+        uts = uts,
+        uas = uas,
+        nilaiAkhir = nilaiAkhir,
+        grade = grade,
+        updatedAt = updatedAt,
+    )
+
+    companion object {
+        fun fromDomain(item: StudentGrade): CachedGradeEntity {
+            val key = item.id.ifBlank { "${item.nim}_${item.mataKuliah}_${item.semester}_${item.rowIndex}" }
+            return CachedGradeEntity(
+                cacheKey = key,
+                remoteId = item.id,
+                rowIndex = item.rowIndex,
+                nim = item.nim,
+                nama = item.nama,
+                mataKuliah = item.mataKuliah,
+                semester = item.semester,
+                tugas = item.tugas,
+                uts = item.uts,
+                uas = item.uas,
+                nilaiAkhir = item.nilaiAkhir,
+                grade = item.grade,
+                updatedAt = item.updatedAt,
+            )
+        }
+    }
+}
+
+@Dao
+interface GradeCacheDao {
+    @Query("SELECT * FROM cached_grades ORDER BY rowIndex DESC")
+    fun observeAll(): Flow<List<CachedGradeEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<CachedGradeEntity>)
+
+    @Query("DELETE FROM cached_grades")
+    suspend fun clearAll()
+
+    @Transaction
+    suspend fun replaceAll(items: List<CachedGradeEntity>) {
+        clearAll()
+        if (items.isNotEmpty()) {
+            insertAll(items)
+        }
+    }
+}
+
+@Database(
+    entities = [CachedGradeEntity::class],
+    version = 1,
+    exportSchema = false,
+)
+abstract class GradeCacheDatabase : RoomDatabase() {
+    abstract fun gradeCacheDao(): GradeCacheDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: GradeCacheDatabase? = null
+
+        fun getInstance(context: Context): GradeCacheDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    GradeCacheDatabase::class.java,
+                    "nilaisheet_cache.db",
+                ).build().also { INSTANCE = it }
+            }
+        }
+    }
+}

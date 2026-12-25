@@ -1,0 +1,6 @@
+{
+  "name": "NilaiSheet",
+  "description": "Sistem manajemen nilai mahasiswa dengan dashboard statistik dan sinkronisasi database Google Sheets & Google Apps Script.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
