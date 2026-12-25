@@ -2,7 +2,7 @@ package com.example.data.gas
 
 import com.example.model.AuthSession
 import com.example.model.GradeHelper
-import com.example.model.GradeWeights
+import com.example.model.GradeSchemaConfig
 import com.example.model.StudentGrade
 import com.example.model.UserRole
 import com.squareup.moshi.JsonClass
@@ -27,6 +27,7 @@ data class GasRecordDto(
     val mataKuliah: String? = null,
     val semester: String? = null,
     val tugas: Double? = null,
+    val kuis: Double? = null,
     val uts: Double? = null,
     val uas: Double? = null,
     val nilaiAkhir: Double? = null,
@@ -85,11 +86,17 @@ data class GasPostRequest(
     val mataKuliah: String? = null,
     val semester: String? = null,
     val tugas: Double? = null,
+    val kuis: Double? = null,
     val uts: Double? = null,
     val uas: Double? = null,
     val wTugas: Int? = null,
+    val wKuis: Int? = null,
     val wUts: Int? = null,
     val wUas: Int? = null,
+    val minA: Int? = null,
+    val minB: Int? = null,
+    val minC: Int? = null,
+    val minD: Int? = null,
 )
 
 sealed class GasResult<out T> {
@@ -262,6 +269,7 @@ class GoogleSheetsApiClient {
         webAppUrl: String,
         apiToken: String,
         sessionToken: String,
+        schema: GradeSchemaConfig,
         studentOnly: Boolean = false,
     ): GasResult<Pair<List<StudentGrade>, String>> = withContext(Dispatchers.IO) {
         val baseUrl = webAppUrl.trim().toHttpUrlOrNull()
@@ -289,7 +297,7 @@ class GoogleSheetsApiClient {
             }
 
             val items = parsed.data.orEmpty().mapIndexed { index, dto ->
-                dto.toDomain(fallbackIndex = index + 2)
+                dto.toDomain(fallbackIndex = index + 2, schema = schema)
             }
             GasResult.Success(
                 data = items to parsed.updatedAt.orEmpty(),
@@ -307,9 +315,10 @@ class GoogleSheetsApiClient {
         mataKuliah: String,
         semester: String,
         tugas: Double,
+        kuis: Double,
         uts: Double,
         uas: Double,
-        weights: GradeWeights,
+        schema: GradeSchemaConfig,
     ): GasResult<StudentGrade> = withContext(Dispatchers.IO) {
         val payload = GasPostRequest(
             action = "create",
@@ -320,13 +329,19 @@ class GoogleSheetsApiClient {
             mataKuliah = mataKuliah.trim(),
             semester = semester.trim(),
             tugas = tugas,
+            kuis = kuis,
             uts = uts,
             uas = uas,
-            wTugas = weights.tugas,
-            wUts = weights.uts,
-            wUas = weights.uas,
+            wTugas = schema.weightTugas,
+            wKuis = schema.weightKuis,
+            wUts = schema.weightUts,
+            wUas = schema.weightUas,
+            minA = schema.minA,
+            minB = schema.minB,
+            minC = schema.minC,
+            minD = schema.minD,
         )
-        postMutation(webAppUrl, payload, fallbackMessage = "Data nilai berhasil ditambahkan.")
+        postMutation(webAppUrl, payload, schema, fallbackMessage = "Data nilai berhasil ditambahkan.")
     }
 
     suspend fun updateGrade(
@@ -339,9 +354,10 @@ class GoogleSheetsApiClient {
         mataKuliah: String,
         semester: String,
         tugas: Double,
+        kuis: Double,
         uts: Double,
         uas: Double,
-        weights: GradeWeights,
+        schema: GradeSchemaConfig,
     ): GasResult<StudentGrade> = withContext(Dispatchers.IO) {
         val payload = GasPostRequest(
             action = "update",
@@ -353,13 +369,19 @@ class GoogleSheetsApiClient {
             mataKuliah = mataKuliah.trim(),
             semester = semester.trim(),
             tugas = tugas,
+            kuis = kuis,
             uts = uts,
             uas = uas,
-            wTugas = weights.tugas,
-            wUts = weights.uts,
-            wUas = weights.uas,
+            wTugas = schema.weightTugas,
+            wKuis = schema.weightKuis,
+            wUts = schema.weightUts,
+            wUas = schema.weightUas,
+            minA = schema.minA,
+            minB = schema.minB,
+            minC = schema.minC,
+            minD = schema.minD,
         )
-        postMutation(webAppUrl, payload, fallbackMessage = "Data nilai berhasil diperbarui.")
+        postMutation(webAppUrl, payload, schema, fallbackMessage = "Data nilai berhasil diperbarui.")
     }
 
     suspend fun deleteGrade(
@@ -423,7 +445,7 @@ class GoogleSheetsApiClient {
             val token = dto?.sessionToken.orEmpty()
             if (token.isBlank()) {
                 return@executeSafely GasResult.Error(
-                    "Pastikan Code.gs di Google Apps Script sudah diperbarui ke versi terbaru yang mendukung Login Admin & Mahasiswa.",
+                    "Pastikan Code.gs di Google Apps Script sudah diperbarui ke versi terbaru.",
                 )
             }
             val role = if (dto?.role.equals("ADMIN", ignoreCase = true)) UserRole.ADMIN else UserRole.STUDENT
@@ -442,6 +464,7 @@ class GoogleSheetsApiClient {
     private suspend fun postMutation(
         webAppUrl: String,
         payload: GasPostRequest,
+        schema: GradeSchemaConfig,
         fallbackMessage: String,
     ): GasResult<StudentGrade> = withContext(Dispatchers.IO) {
         val trimmedUrl = webAppUrl.trim()
@@ -465,7 +488,7 @@ class GoogleSheetsApiClient {
             val recordDto = parsed.record
                 ?: return@executeSafely GasResult.Error("Apps Script tidak mengembalikan data record terbaru.")
             GasResult.Success(
-                data = recordDto.toDomain(fallbackIndex = recordDto.rowIndex ?: 0),
+                data = recordDto.toDomain(fallbackIndex = recordDto.rowIndex ?: 0, schema = schema),
                 message = parsed.message ?: fallbackMessage,
             )
         }
@@ -498,12 +521,13 @@ class GoogleSheetsApiClient {
         }
     }
 
-    private fun GasRecordDto.toDomain(fallbackIndex: Int): StudentGrade {
+    private fun GasRecordDto.toDomain(fallbackIndex: Int, schema: GradeSchemaConfig): StudentGrade {
         val safeTugas = tugas ?: 0.0
+        val safeKuis = kuis ?: 0.0
         val safeUts = uts ?: 0.0
         val safeUas = uas ?: 0.0
-        val safeFinal = nilaiAkhir ?: GradeHelper.computeFinalScore(safeTugas, safeUts, safeUas)
-        val safeGrade = grade?.takeIf { it.isNotBlank() } ?: GradeHelper.computeGradeLetter(safeFinal)
+        val safeFinal = nilaiAkhir ?: GradeHelper.computeFinalScore(safeTugas, safeKuis, safeUts, safeUas, schema)
+        val safeGrade = grade?.takeIf { it.isNotBlank() } ?: GradeHelper.computeGradeLetter(safeFinal, schema)
         return StudentGrade(
             id = id.orEmpty(),
             rowIndex = rowIndex ?: fallbackIndex,
@@ -512,6 +536,7 @@ class GoogleSheetsApiClient {
             mataKuliah = mataKuliah.orEmpty(),
             semester = semester.orEmpty(),
             tugas = safeTugas,
+            kuis = safeKuis,
             uts = safeUts,
             uas = safeUas,
             nilaiAkhir = safeFinal,

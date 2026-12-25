@@ -11,7 +11,9 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import com.example.model.AccountSummary
 import com.example.model.StudentGrade
+import com.example.model.UserRole
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "cached_grades")
@@ -24,6 +26,7 @@ data class CachedGradeEntity(
     val mataKuliah: String,
     val semester: String,
     val tugas: Double,
+    val kuis: Double = 0.0,
     val uts: Double,
     val uas: Double,
     val nilaiAkhir: Double,
@@ -38,6 +41,7 @@ data class CachedGradeEntity(
         mataKuliah = mataKuliah,
         semester = semester,
         tugas = tugas,
+        kuis = kuis,
         uts = uts,
         uas = uas,
         nilaiAkhir = nilaiAkhir,
@@ -57,6 +61,7 @@ data class CachedGradeEntity(
                 mataKuliah = item.mataKuliah,
                 semester = item.semester,
                 tugas = item.tugas,
+                kuis = item.kuis,
                 uts = item.uts,
                 uas = item.uas,
                 nilaiAkhir = item.nilaiAkhir,
@@ -67,13 +72,43 @@ data class CachedGradeEntity(
     }
 }
 
+@Entity(tableName = "local_accounts")
+data class LocalAccountEntity(
+    @PrimaryKey val usernameKey: String, // lowercased username or NIM
+    val username: String,
+    val nama: String,
+    val role: String, // ADMIN or STUDENT
+    val passwordHash: String,
+    val salt: String,
+    val updatedAt: String,
+) {
+    fun toSummary(): AccountSummary = AccountSummary(
+        username = username,
+        nama = nama,
+        role = if (role.equals("ADMIN", ignoreCase = true)) UserRole.ADMIN else UserRole.STUDENT,
+        updatedAt = updatedAt,
+    )
+}
+
 @Dao
 interface GradeCacheDao {
     @Query("SELECT * FROM cached_grades ORDER BY rowIndex DESC")
     fun observeAll(): Flow<List<CachedGradeEntity>>
 
+    @Query("SELECT * FROM cached_grades WHERE LOWER(TRIM(nim)) = LOWER(TRIM(:nim)) ORDER BY mataKuliah ASC")
+    fun observeByNim(nim: String): Flow<List<CachedGradeEntity>>
+
+    @Query("SELECT * FROM cached_grades")
+    suspend fun getAllNow(): List<CachedGradeEntity>
+
+    @Query("SELECT COALESCE(MAX(rowIndex), 1) FROM cached_grades")
+    suspend fun maxRowIndex(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<CachedGradeEntity>)
+
+    @Query("DELETE FROM cached_grades WHERE remoteId = :id OR cacheKey = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM cached_grades")
     suspend fun clearAll()
@@ -87,13 +122,32 @@ interface GradeCacheDao {
     }
 }
 
+@Dao
+interface LocalAccountDao {
+    @Query("SELECT COUNT(*) FROM local_accounts WHERE UPPER(role) = 'ADMIN'")
+    suspend fun countAdmins(): Int
+
+    @Query("SELECT * FROM local_accounts WHERE LOWER(TRIM(usernameKey)) = LOWER(TRIM(:username)) AND UPPER(role) = UPPER(:role) LIMIT 1")
+    suspend fun findByUsernameAndRole(username: String, role: String): LocalAccountEntity?
+
+    @Query("SELECT * FROM local_accounts WHERE UPPER(role) = 'STUDENT' ORDER BY username ASC")
+    fun observeStudentAccounts(): Flow<List<LocalAccountEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(account: LocalAccountEntity)
+
+    @Query("DELETE FROM local_accounts WHERE LOWER(TRIM(usernameKey)) = LOWER(TRIM(:username)) AND UPPER(role) = 'STUDENT'")
+    suspend fun deleteStudent(username: String)
+}
+
 @Database(
-    entities = [CachedGradeEntity::class],
-    version = 1,
+    entities = [CachedGradeEntity::class, LocalAccountEntity::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class GradeCacheDatabase : RoomDatabase() {
     abstract fun gradeCacheDao(): GradeCacheDao
+    abstract fun localAccountDao(): LocalAccountDao
 
     companion object {
         @Volatile
@@ -105,7 +159,10 @@ abstract class GradeCacheDatabase : RoomDatabase() {
                     context.applicationContext,
                     GradeCacheDatabase::class.java,
                     "nilaisheet_cache.db",
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

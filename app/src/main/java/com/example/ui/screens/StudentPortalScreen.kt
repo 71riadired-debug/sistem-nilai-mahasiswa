@@ -246,7 +246,10 @@ fun StudentPortalScreen(
                     items = uiState.allGrades.sortedBy { it.mataKuliah.lowercase() },
                     key = { "${it.id}_${it.rowIndex}_${it.mataKuliah}" },
                 ) { grade ->
-                    StudentReadOnlyGradeCard(grade = grade)
+                    StudentReadOnlyGradeCard(
+                        grade = grade,
+                        schema = uiState.settings.schema,
+                    )
                 }
             }
         }
@@ -254,8 +257,11 @@ fun StudentPortalScreen(
 }
 
 @Composable
-private fun StudentReadOnlyGradeCard(grade: StudentGrade) {
-    val passed = GradeHelper.isPassing(grade.nilaiAkhir)
+private fun StudentReadOnlyGradeCard(
+    grade: StudentGrade,
+    schema: com.example.model.GradeSchemaConfig,
+) {
+    val passed = GradeHelper.isPassing(grade.nilaiAkhir, schema.kkm)
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -307,21 +313,29 @@ private fun StudentReadOnlyGradeCard(grade: StudentGrade) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Tugas ${GradeHelper.formatScore(grade.tugas)}",
+                        text = "${schema.labelTugas} ${GradeHelper.formatScore(grade.tugas)}",
+                        fontFamily = JetBrainsMono,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (schema.weightKuis > 0) {
+                        Text(
+                            text = "${schema.labelKuis} ${GradeHelper.formatScore(grade.kuis)}",
+                            fontFamily = JetBrainsMono,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(
+                        text = "${schema.labelUts} ${GradeHelper.formatScore(grade.uts)}",
                         fontFamily = JetBrainsMono,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "UTS ${GradeHelper.formatScore(grade.uts)}",
-                        fontFamily = JetBrainsMono,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "UAS ${GradeHelper.formatScore(grade.uas)}",
+                        text = "${schema.labelUas} ${GradeHelper.formatScore(grade.uas)}",
                         fontFamily = JetBrainsMono,
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

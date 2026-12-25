@@ -9,12 +9,14 @@ import com.example.data.gas.GoogleSheetsApiClient
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppSettings
 import com.example.data.local.GradeCacheDatabase
+import com.example.model.AccountSummary
 import com.example.model.AuthSession
 import com.example.model.ConnectionState
 import com.example.model.DashboardStats
 import com.example.model.GradeHelper
-import com.example.model.GradeWeights
+import com.example.model.GradeSchemaConfig
 import com.example.model.SortOption
+import com.example.model.StorageMode
 import com.example.model.StudentGrade
 import com.example.model.UserRole
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,6 +33,7 @@ import kotlinx.coroutines.launch
 enum class AppDestination {
     DASHBOARD,
     STUDENTS,
+    STRUCTURE,
     SETUP,
 }
 
@@ -41,6 +44,7 @@ data class GradeFormState(
     val mataKuliah: String = "",
     val semester: String = "",
     val tugas: String = "",
+    val kuis: String = "",
     val uts: String = "",
     val uas: String = "",
     val isSubmitting: Boolean = false,
@@ -52,15 +56,16 @@ data class GradeFormState(
 data class MainUiState(
     val currentTab: AppDestination = AppDestination.DASHBOARD,
     val settings: AppSettings = AppSettings(),
-    val connectionState: ConnectionState = ConnectionState.NOT_CONFIGURED,
+    val connectionState: ConnectionState = ConnectionState.LOCAL_ACTIVE,
     // Auth state (session token strictly held in memory)
     val session: AuthSession? = null,
-    val selectedLoginRole: UserRole = UserRole.STUDENT,
+    val selectedLoginRole: UserRole = UserRole.ADMIN,
     val adminConfigured: Boolean? = null,
     val isCheckingAuthStatus: Boolean = false,
     val isAuthLoading: Boolean = false,
     val authError: String? = null,
     val showPreLoginSetup: Boolean = false,
+    val registeredStudents: List<AccountSummary> = emptyList(),
     val isSavingStudentAccount: Boolean = false,
     val studentAccountStatus: String? = null,
     val studentAccountIsError: Boolean = false,
@@ -97,7 +102,7 @@ data class MainUiState(
         }
 
     val dashboardStats: DashboardStats
-        get() = GradeHelper.computeStats(dashboardFilteredGrades)
+        get() = GradeHelper.computeStats(dashboardFilteredGrades, settings.schema)
 
     val filteredStudentGrades: List<StudentGrade>
         get() {
@@ -108,7 +113,7 @@ data class MainUiState(
                     item.nama.lowercase().contains(q) ||
                     item.mataKuliah.lowercase().contains(q) ||
                     item.semester.lowercase().contains(q)
-                val group = GradeHelper.normalizeGradeGroup(item.grade, item.nilaiAkhir)
+                val group = GradeHelper.normalizeGradeGroup(item.grade, item.nilaiAkhir, settings.schema)
                 val matchGrade = selectedGradeFilter == FILTER_ALL || group == selectedGradeFilter
                 matchQuery && matchGrade
             }
@@ -138,6 +143,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         GradeRepository(
             apiClient = GoogleSheetsApiClient(),
             cacheDao = db.gradeCacheDao(),
+            accountDao = db.localAccountDao(),
             preferences = AppPreferences(application),
         )
     }
@@ -148,36 +154,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<UiEvent>()
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-    private var hasCheckedAuthStatus = false
+    private var lastCheckedMode: StorageMode? = null
 
     init {
         viewModelScope.launch {
             combine(
                 repository.settingsFlow,
                 repository.cachedGradesFlow,
-            ) { settings, cached -> settings to cached }
-                .collect { (settings, cached) ->
-                    _uiState.update { current ->
-                        val nextConn = when {
-                            !settings.isConfigured -> ConnectionState.NOT_CONFIGURED
-                            current.isSyncing -> ConnectionState.SYNCING
-                            current.errorBanner != null && cached.isNotEmpty() -> ConnectionState.OFFLINE_CACHE
-                            current.errorBanner != null -> ConnectionState.ERROR
-                            else -> ConnectionState.CONNECTED
+                repository.localStudentAccountsFlow,
+            ) { settings, cached, studentAccounts ->
+                Triple(settings, cached, studentAccounts)
+            }.collect { (settings, cached, studentAccounts) ->
+                _uiState.update { current ->
+                    val nextConn = when {
+                        settings.storageMode == StorageMode.LOCAL -> ConnectionState.LOCAL_ACTIVE
+                        settings.webAppUrl.isBlank() -> ConnectionState.NOT_CONFIGURED
+                        current.isSyncing -> ConnectionState.SYNCING
+                        current.errorBanner != null && cached.isNotEmpty() -> ConnectionState.OFFLINE_CACHE
+                        current.errorBanner != null -> ConnectionState.ERROR
+                        else -> ConnectionState.CONNECTED
+                    }
+                    val visibleGrades = when (val s = current.session) {
+                        null -> emptyList()
+                        else -> if (s.role == UserRole.STUDENT && settings.storageMode == StorageMode.LOCAL) {
+                            cached.filter { it.nim.equals(s.username, ignoreCase = true) }
+                        } else {
+                            cached
                         }
-                        // Only expose cached grades when authenticated
-                        current.copy(
-                            settings = settings,
-                            allGrades = if (current.session != null) cached else emptyList(),
-                            connectionState = nextConn,
-                        )
                     }
-
-                    if (!hasCheckedAuthStatus && settings.isConfigured) {
-                        hasCheckedAuthStatus = true
-                        refreshAuthStatus()
-                    }
+                    current.copy(
+                        settings = settings,
+                        allGrades = visibleGrades,
+                        registeredStudents = studentAccounts,
+                        connectionState = nextConn,
+                    )
                 }
+
+                if (lastCheckedMode != settings.storageMode) {
+                    lastCheckedMode = settings.storageMode
+                    refreshAuthStatus()
+                }
+            }
         }
     }
 
@@ -191,23 +208,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closePreLoginSetup() {
         _uiState.update { it.copy(showPreLoginSetup = false) }
-        if (_uiState.value.settings.isConfigured) {
+        refreshAuthStatus()
+    }
+
+    fun switchToLocalMode() {
+        viewModelScope.launch {
+            repository.switchToLocalMode()
+            lastCheckedMode = StorageMode.LOCAL
+            _uiState.update {
+                it.copy(
+                    connectionState = ConnectionState.LOCAL_ACTIVE,
+                    errorBanner = null,
+                    authError = null,
+                    setupStatusMessage = "Beralih ke Mode Database Lokal (tersimpan di perangkat).",
+                    setupIsError = false,
+                )
+            }
             refreshAuthStatus()
+            _events.emit(UiEvent.ShowMessage("Mode Database Lokal aktif."))
         }
     }
 
     fun refreshAuthStatus() {
         viewModelScope.launch {
             val settings = repository.settingsFlow.first()
-            if (!settings.isConfigured) return@launch
             _uiState.update { it.copy(isCheckingAuthStatus = true) }
-            when (val result = repository.checkAuthStatus(settings.webAppUrl, settings.apiToken)) {
+            when (val result = repository.checkAuthStatus(settings)) {
                 is GasResult.Success -> {
                     _uiState.update {
                         it.copy(
                             isCheckingAuthStatus = false,
                             adminConfigured = result.data,
-                            connectionState = ConnectionState.CONNECTED,
+                            connectionState = if (settings.isCloudMode) ConnectionState.CONNECTED else ConnectionState.LOCAL_ACTIVE,
                             authError = null,
                         )
                     }
@@ -228,10 +260,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setupFirstAdmin(username: String, nama: String, password: String) {
         viewModelScope.launch {
             val settings = repository.settingsFlow.first()
-            if (!settings.isConfigured) {
-                _uiState.update { it.copy(authError = "Hubungkan URL Web App Apps Script terlebih dahulu.") }
-                return@launch
-            }
             if (username.trim().length < 3) {
                 _uiState.update { it.copy(authError = "Username Admin minimal 3 karakter.") }
                 return@launch
@@ -266,10 +294,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun login(role: UserRole, username: String, password: String) {
         viewModelScope.launch {
             val settings = repository.settingsFlow.first()
-            if (!settings.isConfigured) {
-                _uiState.update { it.copy(authError = "Hubungkan URL Web App Apps Script terlebih dahulu.") }
-                return@launch
-            }
             if (username.isBlank() || password.isBlank()) {
                 _uiState.update {
                     it.copy(
@@ -292,7 +316,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             currentTab = AppDestination.DASHBOARD,
                             authError = null,
                             showPreLoginSetup = false,
-                            allGrades = emptyList(),
                         )
                     }
                     _events.emit(UiEvent.ShowMessage("Selamat datang, ${result.data.nama}!"))
@@ -378,6 +401,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteLocalStudentAccount(nim: String) {
+        viewModelScope.launch {
+            repository.deleteLocalStudentAccount(nim)
+            _events.emit(UiEvent.ShowMessage("Akun mahasiswa $nim dihapus."))
+        }
+    }
+
+    fun saveCustomSchema(schema: GradeSchemaConfig) {
+        if (!schema.isWeightValid) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowMessage("Total bobot komponen harus tepat 100%."))
+            }
+            return
+        }
+        if (!schema.isThresholdsValid) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowMessage("Pastikan urutan batas grade: A > B > C > D > 0 dan KKM 1–100."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            repository.saveSchemaAndRecalculate(schema)
+            _events.emit(UiEvent.ShowMessage("Struktur penilaian custom disimpan & seluruh nilai dihitung ulang."))
+        }
+    }
+
     fun selectTab(destination: AppDestination) {
         _uiState.update { it.copy(currentTab = destination) }
     }
@@ -411,32 +460,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val current = _uiState.value
             val settings = repository.settingsFlow.first()
             val session = current.session ?: return@launch
-            if (!settings.isConfigured) {
-                if (!silent) {
-                    _events.emit(UiEvent.ShowMessage("Silakan atur URL Web App Google Apps Script terlebih dahulu."))
+
+            if (settings.isCloudMode) {
+                _uiState.update {
+                    it.copy(
+                        isSyncing = true,
+                        connectionState = ConnectionState.SYNCING,
+                        errorBanner = null,
+                    )
                 }
-                return@launch
             }
 
-            _uiState.update {
-                it.copy(
-                    isSyncing = true,
-                    connectionState = ConnectionState.SYNCING,
-                    errorBanner = null,
-                )
-            }
-
-            when (val result = repository.syncFromSheets(settings.webAppUrl, settings.apiToken, session)) {
+            when (val result = repository.syncFromSheets(settings, session)) {
                 is GasResult.Success -> {
                     _uiState.update {
                         it.copy(
                             isSyncing = false,
-                            connectionState = ConnectionState.CONNECTED,
+                            connectionState = if (settings.isCloudMode) ConnectionState.CONNECTED else ConnectionState.LOCAL_ACTIVE,
                             errorBanner = null,
                         )
                     }
                     if (!silent) {
-                        _events.emit(UiEvent.ShowMessage("Sinkronisasi berhasil (${result.data.size} data)."))
+                        _events.emit(UiEvent.ShowMessage(result.message))
                     }
                 }
                 is GasResult.Error -> {
@@ -476,7 +521,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             when (val result = repository.testAndSaveConnection(url, token)) {
                 is GasResult.Success -> {
-                    hasCheckedAuthStatus = true
+                    lastCheckedMode = StorageMode.GOOGLE_SHEETS
                     _uiState.update {
                         it.copy(
                             isTestingConnection = false,
@@ -505,37 +550,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnectSheets() {
         viewModelScope.launch {
-            repository.disconnect()
-            hasCheckedAuthStatus = false
+            repository.disconnectToLocal()
+            lastCheckedMode = StorageMode.LOCAL
             _uiState.update {
                 it.copy(
-                    session = null,
-                    allGrades = emptyList(),
-                    adminConfigured = null,
-                    connectionState = ConnectionState.NOT_CONFIGURED,
+                    connectionState = ConnectionState.LOCAL_ACTIVE,
                     errorBanner = null,
                     authError = null,
-                    setupStatusMessage = "Koneksi diputuskan & cache lokal dibersihkan.",
+                    setupStatusMessage = "Koneksi Google Sheets diputuskan. Aplikasi kembali ke Mode Database Lokal.",
                     setupIsError = false,
-                    dashboardCourseFilter = MainUiState.FILTER_ALL,
-                    dashboardSemesterFilter = MainUiState.FILTER_ALL,
                 )
             }
-            _events.emit(UiEvent.ShowMessage("Koneksi Google Sheets diputuskan."))
-        }
-    }
-
-    fun saveWeights(tugas: Int, uts: Int, uas: Int) {
-        val weights = GradeWeights(tugas = tugas, uts = uts, uas = uas)
-        if (!weights.isValid) {
-            viewModelScope.launch {
-                _events.emit(UiEvent.ShowMessage("Total bobot Tugas + UTS + UAS harus tepat 100%."))
-            }
-            return
-        }
-        viewModelScope.launch {
-            repository.saveWeights(weights)
-            _events.emit(UiEvent.ShowMessage("Bobot penilaian (${tugas}/${uts}/${uas}%) disimpan."))
+            refreshAuthStatus()
+            _events.emit(UiEvent.ShowMessage("Beralih ke Mode Database Lokal."))
         }
     }
 
@@ -565,6 +592,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mataKuliah = item.mataKuliah,
                     semester = item.semester,
                     tugas = GradeHelper.formatScore(item.tugas),
+                    kuis = GradeHelper.formatScore(item.kuis),
                     uts = GradeHelper.formatScore(item.uts),
                     uas = GradeHelper.formatScore(item.uas),
                 ),
@@ -588,11 +616,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val session = current.session ?: return
         if (session.role != UserRole.ADMIN) return
         val form = current.formState ?: return
+        val schema = current.settings.schema
+
         val nim = form.nim.trim()
         val nama = form.nama.trim()
         val mk = form.mataKuliah.trim()
         val sem = form.semester.trim()
         val tugas = form.tugas.replace(',', '.').toDoubleOrNull()
+        val kuis = if (schema.weightKuis > 0) form.kuis.replace(',', '.').toDoubleOrNull() else 0.0
         val uts = form.uts.replace(',', '.').toDoubleOrNull()
         val uas = form.uas.replace(',', '.').toDoubleOrNull()
 
@@ -600,9 +631,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             nim.isBlank() -> "NIM wajib diisi."
             nama.isBlank() -> "Nama mahasiswa wajib diisi."
             mk.isBlank() -> "Mata kuliah wajib diisi."
-            tugas == null || tugas !in 0.0..100.0 -> "Nilai Tugas harus angka antara 0 hingga 100."
-            uts == null || uts !in 0.0..100.0 -> "Nilai UTS harus angka antara 0 hingga 100."
-            uas == null || uas !in 0.0..100.0 -> "Nilai UAS harus angka antara 0 hingga 100."
+            tugas == null || tugas !in 0.0..100.0 -> "Nilai ${schema.labelTugas} harus 0–100."
+            kuis == null || kuis !in 0.0..100.0 -> "Nilai ${schema.labelKuis} harus 0–100."
+            uts == null || uts !in 0.0..100.0 -> "Nilai ${schema.labelUts} harus 0–100."
+            uas == null || uas !in 0.0..100.0 -> "Nilai ${schema.labelUas} harus 0–100."
             else -> null
         }
 
@@ -623,6 +655,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mataKuliah = mk,
                     semester = sem,
                     tugas = tugas!!,
+                    kuis = kuis!!,
                     uts = uts!!,
                     uas = uas!!,
                 )
@@ -635,6 +668,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     mataKuliah = mk,
                     semester = sem,
                     tugas = tugas!!,
+                    kuis = kuis!!,
                     uts = uts!!,
                     uas = uas!!,
                 )
@@ -645,7 +679,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             formState = null,
-                            connectionState = ConnectionState.CONNECTED,
                             errorBanner = null,
                         )
                     }
@@ -677,13 +710,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isDeleting = true) }
             when (val result = repository.deleteGrade(current.settings, session, item)) {
                 is GasResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            pendingDelete = null,
-                            isDeleting = false,
-                            connectionState = ConnectionState.CONNECTED,
-                        )
-                    }
+                    _uiState.update { it.copy(pendingDelete = null, isDeleting = false) }
                     _events.emit(UiEvent.ShowMessage("Data nilai ${item.nama} berhasil dihapus."))
                 }
                 is GasResult.Error -> {
@@ -695,15 +722,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportCsv() {
-        val records = _uiState.value.allGrades
-        if (records.isEmpty()) {
+        val state = _uiState.value
+        if (state.allGrades.isEmpty()) {
             viewModelScope.launch {
                 _events.emit(UiEvent.ShowMessage("Belum ada data nilai untuk diekspor."))
             }
             return
         }
         viewModelScope.launch {
-            _events.emit(UiEvent.ShareCsv(GradeHelper.toCsv(records)))
+            _events.emit(UiEvent.ShareCsv(GradeHelper.toCsv(state.allGrades, state.settings.schema)))
         }
     }
 }

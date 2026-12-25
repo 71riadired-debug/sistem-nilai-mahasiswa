@@ -277,19 +277,24 @@ function hasAdminAccount() {
   return false;
 }
 
-function computeFinal(tugas, uts, uas, wTugas, wUts, wUas) {
+function computeFinal(tugas, kuis, uts, uas, wTugas, wKuis, wUts, wUas) {
   const wt = (wTugas !== undefined) ? Number(wTugas) : 30;
+  const wk = (wKuis !== undefined) ? Number(wKuis) : 0;
   const wu = (wUts !== undefined) ? Number(wUts) : 30;
   const wa = (wUas !== undefined) ? Number(wUas) : 40;
-  const raw = (Number(tugas) * wt + Number(uts) * wu + Number(uas) * wa) / 100;
+  const raw = (Number(tugas) * wt + Number(kuis || 0) * wk + Number(uts) * wu + Number(uas) * wa) / 100;
   return Math.round(Math.max(0, Math.min(100, raw)) * 100) / 100;
 }
 
-function computeGrade(score) {
-  if (score >= 85) return 'A';
-  if (score >= 70) return 'B';
-  if (score >= 60) return 'C';
-  if (score >= 50) return 'D';
+function computeGrade(score, minA, minB, minC, minD) {
+  const a = (minA !== undefined) ? Number(minA) : 85;
+  const b = (minB !== undefined) ? Number(minB) : 70;
+  const c = (minC !== undefined) ? Number(minC) : 60;
+  const d = (minD !== undefined) ? Number(minD) : 50;
+  if (score >= a) return 'A';
+  if (score >= b) return 'B';
+  if (score >= c) return 'C';
+  if (score >= d) return 'D';
   return 'E';
 }
 
@@ -495,10 +500,11 @@ function doPost(e) {
     if (action === 'create') {
       const id = body.id || Utilities.getUuid();
       const tugas = Number(body.tugas || 0);
+      const kuis = Number(body.kuis || 0);
       const uts = Number(body.uts || 0);
       const uas = Number(body.uas || 0);
-      const nilaiAkhir = computeFinal(tugas, uts, uas, body.wTugas, body.wUts, body.wUas);
-      const grade = computeGrade(nilaiAkhir);
+      const nilaiAkhir = computeFinal(tugas, kuis, uts, uas, body.wTugas, body.wKuis, body.wUts, body.wUas);
+      const grade = computeGrade(nilaiAkhir, body.minA, body.minB, body.minC, body.minD);
       const row = [
         id, String(body.nim || '').trim(), String(body.nama || '').trim(),
         String(body.mataKuliah || '').trim(), String(body.semester || '').trim(),
@@ -526,10 +532,11 @@ function doPost(e) {
         return jsonResponse({ status: 'error', message: 'Data dengan ID tersebut tidak ditemukan.' });
       }
       const tugas = Number(body.tugas || 0);
+      const kuis = Number(body.kuis || 0);
       const uts = Number(body.uts || 0);
       const uas = Number(body.uas || 0);
-      const nilaiAkhir = computeFinal(tugas, uts, uas, body.wTugas, body.wUts, body.wUas);
-      const grade = computeGrade(nilaiAkhir);
+      const nilaiAkhir = computeFinal(tugas, kuis, uts, uas, body.wTugas, body.wKuis, body.wUts, body.wUas);
+      const grade = computeGrade(nilaiAkhir, body.minA, body.minB, body.minC, body.minD);
       const row = [
         String(body.id), String(body.nim || '').trim(), String(body.nama || '').trim(),
         String(body.mataKuliah || '').trim(), String(body.semester || '').trim(),

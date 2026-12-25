@@ -201,7 +201,7 @@ fun DashboardScreen(
                                 KpiStatCard(
                                     title = stringResource(R.string.kpi_pass_rate),
                                     value = "${stats.passRatePercent.toInt()}%",
-                                    subtitle = "${stats.passCount}/${stats.totalStudents} lulus (≥60)",
+                                    subtitle = "${stats.passCount}/${stats.totalStudents} lulus (≥${uiState.settings.schema.kkm})",
                                     icon = Icons.Rounded.CheckCircle,
                                     accentColor = EmeraldPrimary,
                                     accentContainer = EmeraldContainer,
@@ -254,7 +254,7 @@ fun DashboardScreen(
                     if (uiState.dashboardStats.attentionStudents.isNotEmpty()) {
                         item {
                             HighlightStudentsCard(
-                                title = stringResource(R.string.section_attention),
+                                title = "Perlu Perhatian (< ${uiState.settings.schema.kkm})",
                                 icon = Icons.Rounded.WarningAmber,
                                 iconTint = GradeE,
                                 iconBg = GradeEContainer,

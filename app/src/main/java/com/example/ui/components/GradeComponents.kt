@@ -80,7 +80,8 @@ fun ConnectionStatusBadge(
     modifier: Modifier = Modifier,
 ) {
     val (label, dotColor, bgColor, textColor) = when (state) {
-        ConnectionState.CONNECTED -> Quad("Terhubung", SuccessGreen, GradeAContainer, GradeA)
+        ConnectionState.LOCAL_ACTIVE -> Quad("Mode Lokal", SuccessGreen, GradeAContainer, GradeA)
+        ConnectionState.CONNECTED -> Quad("Sheets Terhubung", SuccessGreen, GradeAContainer, GradeA)
         ConnectionState.SYNCING -> Quad("Sinkronisasi…", GradeB, GradeBContainer, GradeB)
         ConnectionState.OFFLINE_CACHE -> Quad("Cache Offline", WarningAmber, GradeCContainer, GradeC)
         ConnectionState.ERROR -> Quad("Gangguan Koneksi", GradeE, GradeEContainer, GradeE)

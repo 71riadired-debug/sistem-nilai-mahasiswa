@@ -93,7 +93,7 @@ fun SetupScreen(
     uiState: MainUiState,
     onTestAndSave: (url: String, token: String) -> Unit,
     onDisconnect: () -> Unit,
-    onSaveWeights: (tugas: Int, uts: Int, uas: Int) -> Unit,
+    onSwitchToLocal: () -> Unit,
     onUpsertStudentAccount: (nim: String, nama: String, password: String) -> Unit,
     onShowMessage: (String) -> Unit,
     onBackToLogin: (() -> Unit)? = null,
@@ -107,10 +107,6 @@ fun SetupScreen(
     var tokenInput by remember { mutableStateOf(uiState.settings.apiToken) }
     var showToken by remember { mutableStateOf(false) }
 
-    var tugasWeight by remember { mutableStateOf(uiState.settings.weights.tugas.toString()) }
-    var utsWeight by remember { mutableStateOf(uiState.settings.weights.uts.toString()) }
-    var uasWeight by remember { mutableStateOf(uiState.settings.weights.uas.toString()) }
-
     LaunchedEffect(uiState.settings.webAppUrl, uiState.settings.apiToken) {
         if (urlInput.isBlank() && uiState.settings.webAppUrl.isNotBlank()) {
             urlInput = uiState.settings.webAppUrl
@@ -118,12 +114,6 @@ fun SetupScreen(
         if (tokenInput.isBlank() && uiState.settings.apiToken.isNotBlank()) {
             tokenInput = uiState.settings.apiToken
         }
-    }
-
-    LaunchedEffect(uiState.settings.weights) {
-        tugasWeight = uiState.settings.weights.tugas.toString()
-        utsWeight = uiState.settings.weights.uts.toString()
-        uasWeight = uiState.settings.weights.uas.toString()
     }
 
     Box(
@@ -176,15 +166,41 @@ fun SetupScreen(
                 }
             }
 
-            // Student Account Management (Admin only)
-            if (uiState.session?.role == UserRole.ADMIN) {
-                item {
-                    StudentAccountManagerCard(
-                        isSaving = uiState.isSavingStudentAccount,
-                        statusMessage = uiState.studentAccountStatus,
-                        isError = uiState.studentAccountIsError,
-                        onSaveAccount = onUpsertStudentAccount,
-                    )
+            // Storage Mode Card (Local vs Google Sheets)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SectionHeader(title = "Mode Database Aktif")
+                        Text(
+                            text = if (uiState.settings.isCloudMode) {
+                                "Saat ini memakai Google Sheets + Apps Script (sinkronisasi cloud). Anda dapat kembali ke Mode Lokal kapan saja."
+                            } else {
+                                "Saat ini memakai Database Lokal di perangkat (langsung siap pakai tanpa setup server). Hubungkan URL Apps Script di bawah jika ingin sinkronisasi ke Google Sheets."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (uiState.settings.isCloudMode) {
+                            OutlinedButton(
+                                onClick = onSwitchToLocal,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("switch_to_local_button"),
+                            ) {
+                                Text("Kembali ke Database Lokal (Offline)")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -306,89 +322,6 @@ fun SetupScreen(
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Weights Configuration Card
-            item {
-                val wt = tugasWeight.toIntOrNull() ?: 0
-                val wu = utsWeight.toIntOrNull() ?: 0
-                val wa = uasWeight.toIntOrNull() ?: 0
-                val sum = wt + wu + wa
-                val isValidSum = sum == 100
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SectionHeader(
-                            title = stringResource(R.string.setup_weights_title),
-                            trailing = {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = tugasWeight,
-                                onValueChange = { tugasWeight = it.filter(Char::isDigit).take(3) },
-                                label = { Text("Tugas %") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = utsWeight,
-                                onValueChange = { utsWeight = it.filter(Char::isDigit).take(3) },
-                                label = { Text("UTS %") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = uasWeight,
-                                onValueChange = { uasWeight = it.filter(Char::isDigit).take(3) },
-                                label = { Text("UAS %") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Total: $sum% ${if (isValidSum) "✓" else "(harus 100%)"}",
-                                fontFamily = JetBrainsMono,
-                                fontSize = 12.sp,
-                                color = if (isValidSum) GradeA else GradeE,
-                            )
-                            TextButton(
-                                onClick = { onSaveWeights(wt, wu, wa) },
-                                enabled = isValidSum,
-                                modifier = Modifier.testTag("save_weights_button"),
-                            ) {
-                                Text("Simpan Bobot", fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

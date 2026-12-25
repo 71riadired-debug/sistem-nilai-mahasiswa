@@ -20,10 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.SettingsEthernet
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.SettingsEthernet
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +59,7 @@ import com.example.ui.screens.DeleteConfirmDialog
 import com.example.ui.screens.GradeFormDialog
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.SetupScreen
+import com.example.ui.screens.StructureScreen
 import com.example.ui.screens.StudentPortalScreen
 import com.example.ui.screens.StudentsScreen
 import com.example.ui.theme.NilaiSheetTheme
@@ -76,7 +79,7 @@ class MainActivity : ComponentActivity() {
 
 private data class NavItemSpec(
     val destination: AppDestination,
-    val labelRes: Int,
+    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String,
@@ -85,21 +88,28 @@ private data class NavItemSpec(
 private val navItems = listOf(
     NavItemSpec(
         destination = AppDestination.DASHBOARD,
-        labelRes = R.string.nav_dashboard,
+        label = "Dashboard",
         selectedIcon = Icons.Rounded.Dashboard,
         unselectedIcon = Icons.Outlined.Dashboard,
         testTag = "nav_dashboard",
     ),
     NavItemSpec(
         destination = AppDestination.STUDENTS,
-        labelRes = R.string.nav_students,
+        label = "Data Nilai",
         selectedIcon = Icons.Rounded.Groups,
         unselectedIcon = Icons.Outlined.Groups,
         testTag = "nav_students",
     ),
     NavItemSpec(
+        destination = AppDestination.STRUCTURE,
+        label = "Struktur",
+        selectedIcon = Icons.Rounded.Tune,
+        unselectedIcon = Icons.Outlined.Tune,
+        testTag = "nav_structure",
+    ),
+    NavItemSpec(
         destination = AppDestination.SETUP,
-        labelRes = R.string.nav_setup,
+        label = "Sheets",
         selectedIcon = Icons.Rounded.SettingsEthernet,
         unselectedIcon = Icons.Outlined.SettingsEthernet,
         testTag = "nav_setup",
@@ -133,7 +143,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
 
     val session = uiState.session
 
-    // Unauthenticated flow: Login tabs (Mahasiswa / Admin) or Pre-login Setup GAS
+    // Unauthenticated flow: Login tabs (Admin / Mahasiswa) or Pre-login Setup / Mode Switch
     if (session == null) {
         BackHandler(enabled = uiState.showPreLoginSetup) {
             viewModel.closePreLoginSetup()
@@ -150,7 +160,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                     uiState = uiState,
                     onTestAndSave = viewModel::testAndSaveConnection,
                     onDisconnect = viewModel::disconnectSheets,
-                    onSaveWeights = viewModel::saveWeights,
+                    onSwitchToLocal = viewModel::switchToLocalMode,
                     onUpsertStudentAccount = viewModel::upsertStudentAccount,
                     onShowMessage = { msg ->
                         coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
@@ -191,7 +201,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
         return
     }
 
-    // Authenticated Admin flow: full 3-tab management workspace
+    // Authenticated Admin flow: full 4-tab management workspace
     BackHandler(enabled = uiState.currentTab != AppDestination.DASHBOARD) {
         viewModel.selectTab(AppDestination.DASHBOARD)
     }
@@ -205,7 +215,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             floatingActionButton = {
-                if (uiState.currentTab != AppDestination.SETUP && uiState.settings.isConfigured) {
+                if (uiState.currentTab == AppDestination.DASHBOARD || uiState.currentTab == AppDestination.STUDENTS) {
                     FloatingActionButton(
                         onClick = { viewModel.openAddForm() },
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -234,10 +244,10 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = stringResource(item.labelRes),
+                                        contentDescription = item.label,
                                     )
                                 },
-                                label = { Text(stringResource(item.labelRes), maxLines = 1) },
+                                label = { Text(item.label, maxLines = 1) },
                                 modifier = Modifier.testTag(item.testTag),
                             )
                         }
@@ -263,10 +273,10 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = stringResource(item.labelRes),
+                                        contentDescription = item.label,
                                     )
                                 },
-                                label = { Text(stringResource(item.labelRes), maxLines = 1) },
+                                label = { Text(item.label, maxLines = 1) },
                                 modifier = Modifier.testTag(item.testTag),
                             )
                         }
@@ -303,11 +313,18 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 onOpenSetup = { viewModel.selectTab(AppDestination.SETUP) },
                             )
 
+                            AppDestination.STRUCTURE -> StructureScreen(
+                                uiState = uiState,
+                                onSaveSchema = viewModel::saveCustomSchema,
+                                onUpsertStudentAccount = viewModel::upsertStudentAccount,
+                                onDeleteStudentAccount = viewModel::deleteLocalStudentAccount,
+                            )
+
                             AppDestination.SETUP -> SetupScreen(
                                 uiState = uiState,
                                 onTestAndSave = viewModel::testAndSaveConnection,
                                 onDisconnect = viewModel::disconnectSheets,
-                                onSaveWeights = viewModel::saveWeights,
+                                onSwitchToLocal = viewModel::switchToLocalMode,
                                 onUpsertStudentAccount = viewModel::upsertStudentAccount,
                                 onShowMessage = { msg ->
                                     coroutineScope.launch {
@@ -326,7 +343,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
     uiState.formState?.let { form ->
         GradeFormDialog(
             form = form,
-            weights = uiState.settings.weights,
+            schema = uiState.settings.schema,
             onUpdate = viewModel::updateForm,
             onDismiss = viewModel::closeForm,
             onSubmit = viewModel::submitForm,

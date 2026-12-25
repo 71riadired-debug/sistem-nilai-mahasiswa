@@ -93,11 +93,13 @@ fun LoginScreen(
         null
     }
 
+    val isReadyForAuth = !uiState.settings.isCloudMode || uiState.settings.webAppUrl.isNotBlank()
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
+            .padding(horizontal = 20.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -114,18 +116,16 @@ fun LoginScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    AsyncImage(
-                        model = R.drawable.img_sheets_hero,
-                        contentDescription = "Ilustrasi NilaiSheet",
-                        placeholder = previewPainter,
-                        error = previewPainter,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 7f),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                AsyncImage(
+                    model = R.drawable.img_sheets_hero,
+                    contentDescription = "Ilustrasi NilaiSheet",
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 7f),
+                    contentScale = ContentScale.Crop,
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -145,7 +145,7 @@ fun LoginScreen(
                         ConnectionStatusBadge(state = uiState.connectionState)
                     }
                     Text(
-                        text = "Portal Akademik & Manajemen Nilai Mahasiswa",
+                        text = "Sistem Manajemen Nilai Mahasiswa Custom · Lokal & Google Sheets",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -165,7 +165,7 @@ fun LoginScreen(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Segmented Tab Switcher (Mahasiswa / Admin)
+                    // Segmented Tab Switcher (Admin / Mahasiswa)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
@@ -178,15 +178,6 @@ fun LoginScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             LoginRoleTabButton(
-                                label = "Mahasiswa",
-                                icon = Icons.Rounded.School,
-                                selected = uiState.selectedLoginRole == UserRole.STUDENT,
-                                onClick = { onSelectRole(UserRole.STUDENT) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("tab_login_student"),
-                            )
-                            LoginRoleTabButton(
                                 label = "Admin",
                                 icon = Icons.Rounded.AdminPanelSettings,
                                 selected = uiState.selectedLoginRole == UserRole.ADMIN,
@@ -195,31 +186,15 @@ fun LoginScreen(
                                     .weight(1f)
                                     .testTag("tab_login_admin"),
                             )
-                        }
-                    }
-
-                    // If not configured yet, guide user cleanly to Setup GAS
-                    if (!uiState.settings.isConfigured) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = "Hubungkan Google Sheets Terlebih Dahulu",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = "Atur URL Web App Google Apps Script Anda untuk mengaktifkan login Mahasiswa dan Admin.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
+                            LoginRoleTabButton(
+                                label = "Mahasiswa",
+                                icon = Icons.Rounded.School,
+                                selected = uiState.selectedLoginRole == UserRole.STUDENT,
+                                onClick = { onSelectRole(UserRole.STUDENT) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("tab_login_student"),
+                            )
                         }
                     }
 
@@ -271,13 +246,13 @@ fun LoginScreen(
                                         .testTag("student_password_input"),
                                 )
                                 Text(
-                                    text = "Anda hanya dapat melihat nilai mata kuliah milik NIM Anda sendiri. Hubungi Admin jika belum memiliki akun.",
+                                    text = "Anda hanya dapat melihat transkrip nilai milik NIM sendiri. Akun dibuat oleh Admin pada menu Struktur.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Button(
                                     onClick = { onLogin(UserRole.STUDENT, studentNim, studentPassword) },
-                                    enabled = uiState.settings.isConfigured && !uiState.isAuthLoading,
+                                    enabled = isReadyForAuth && !uiState.isAuthLoading,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
@@ -296,7 +271,7 @@ fun LoginScreen(
                             }
 
                             UserRole.ADMIN -> {
-                                val isFirstRunSetup = uiState.settings.isConfigured && uiState.adminConfigured == false
+                                val isFirstRunSetup = isReadyForAuth && uiState.adminConfigured == false
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -307,7 +282,7 @@ fun LoginScreen(
                                             text = if (isFirstRunSetup) "Aktivasi Akun Admin Pertama" else "Masuk Admin",
                                             style = MaterialTheme.typography.titleMedium,
                                         )
-                                        if (uiState.settings.isConfigured && !uiState.isCheckingAuthStatus) {
+                                        if (uiState.settings.isCloudMode && !uiState.isCheckingAuthStatus) {
                                             IconButton(onClick = onRefreshStatus) {
                                                 Icon(
                                                     Icons.Rounded.Refresh,
@@ -319,18 +294,29 @@ fun LoginScreen(
                                     }
 
                                     if (isFirstRunSetup) {
-                                        Text(
-                                            text = "Belum ada akun Admin pada spreadsheet ini. Buat username dan password Admin pertama Anda (tersimpan sebagai hash SHA-256 + salt di sheet Akun).",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        ) {
+                                            Text(
+                                                text = if (uiState.settings.isCloudMode) {
+                                                    "Buat username & password Admin pertama untuk spreadsheet Google Sheets Anda."
+                                                } else {
+                                                    "Langsung siap dipakai! Buat akun Admin pertama untuk membuka Dashboard, Struktur Penilaian Custom, dan Data Nilai."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(12.dp),
+                                            )
+                                        }
                                     }
 
                                     OutlinedTextField(
                                         value = adminUsername,
                                         onValueChange = { adminUsername = it },
                                         label = { Text("Username Admin") },
-                                        placeholder = { Text("Contoh: admin_prodi") },
+                                        placeholder = { Text("Contoh: admin") },
                                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -343,7 +329,7 @@ fun LoginScreen(
                                         OutlinedTextField(
                                             value = adminNama,
                                             onValueChange = { adminNama = it },
-                                            label = { Text("Nama Lengkap Admin") },
+                                            label = { Text("Nama Lengkap Admin (Opsional)") },
                                             leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -385,7 +371,7 @@ fun LoginScreen(
                                                 onLogin(UserRole.ADMIN, adminUsername, adminPassword)
                                             }
                                         },
-                                        enabled = uiState.settings.isConfigured && !uiState.isAuthLoading && !uiState.isCheckingAuthStatus,
+                                        enabled = isReadyForAuth && !uiState.isAuthLoading && !uiState.isCheckingAuthStatus,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
@@ -437,7 +423,7 @@ fun LoginScreen(
                 }
             }
 
-            // Setup GAS Action Button
+            // Switch Mode / Google Sheets Setup Action
             OutlinedButton(
                 onClick = onOpenSetup,
                 modifier = Modifier
@@ -448,10 +434,10 @@ fun LoginScreen(
                 Icon(Icons.Rounded.SettingsEthernet, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (uiState.settings.isConfigured) {
-                        "Pengaturan URL & Skrip Apps Script"
+                    text = if (uiState.settings.isCloudMode) {
+                        "Atur Google Sheets / Kembali ke Mode Lokal"
                     } else {
-                        "Atur URL Google Sheets & Skrip Code.gs"
+                        "Opsional: Hubungkan Google Sheets & Code.gs"
                     },
                 )
             }

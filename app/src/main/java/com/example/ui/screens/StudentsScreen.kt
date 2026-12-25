@@ -68,7 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.model.GradeHelper
-import com.example.model.GradeWeights
+import com.example.model.GradeSchemaConfig
 import com.example.model.SortOption
 import com.example.model.StudentGrade
 import com.example.ui.GradeFormState
@@ -248,6 +248,7 @@ fun StudentsScreen(
                         ) { student ->
                             StudentGradeCard(
                                 student = student,
+                                schema = uiState.settings.schema,
                                 onEdit = { onEditClick(student) },
                                 onDelete = { onDeleteClick(student) },
                             )
@@ -262,6 +263,7 @@ fun StudentsScreen(
 @Composable
 private fun StudentGradeCard(
     student: StudentGrade,
+    schema: GradeSchemaConfig,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -338,10 +340,18 @@ private fun StudentGradeCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ScoreChip(label = "Tugas", value = GradeHelper.formatScore(student.tugas))
-                    ScoreChip(label = "UTS", value = GradeHelper.formatScore(student.uts))
-                    ScoreChip(label = "UAS", value = GradeHelper.formatScore(student.uas))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ScoreChip(label = schema.labelTugas, value = GradeHelper.formatScore(student.tugas))
+                    if (schema.weightKuis > 0) {
+                        ScoreChip(label = schema.labelKuis, value = GradeHelper.formatScore(student.kuis))
+                    }
+                    ScoreChip(label = schema.labelUts, value = GradeHelper.formatScore(student.uts))
+                    ScoreChip(label = schema.labelUas, value = GradeHelper.formatScore(student.uas))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -454,16 +464,17 @@ private fun EmptyStudentsState(
 @Composable
 fun GradeFormDialog(
     form: GradeFormState,
-    weights: GradeWeights,
+    schema: GradeSchemaConfig,
     onUpdate: ((GradeFormState) -> GradeFormState) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     val previewTugas = form.tugas.replace(',', '.').toDoubleOrNull() ?: 0.0
+    val previewKuis = if (schema.weightKuis > 0) form.kuis.replace(',', '.').toDoubleOrNull() ?: 0.0 else 0.0
     val previewUts = form.uts.replace(',', '.').toDoubleOrNull() ?: 0.0
     val previewUas = form.uas.replace(',', '.').toDoubleOrNull() ?: 0.0
-    val previewFinal = GradeHelper.computeFinalScore(previewTugas, previewUts, previewUas, weights)
-    val previewGrade = GradeHelper.computeGradeLetter(previewFinal)
+    val previewFinal = GradeHelper.computeFinalScore(previewTugas, previewKuis, previewUts, previewUas, schema)
+    val previewGrade = GradeHelper.computeGradeLetter(previewFinal, schema)
 
     Dialog(
         onDismissRequest = { if (!form.isSubmitting) onDismiss() },
@@ -523,7 +534,7 @@ fun GradeFormDialog(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
-                                text = "Bobot ${weights.tugas}/${weights.uts}/${weights.uas}%",
+                                text = "Bobot ${schema.summaryWeights()} · KKM ${schema.kkm}",
                                 fontFamily = JetBrainsMono,
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -592,17 +603,34 @@ fun GradeFormDialog(
                     OutlinedTextField(
                         value = form.tugas,
                         onValueChange = { v -> onUpdate { it.copy(tugas = v) } },
-                        label = { Text("Tugas (${weights.tugas}%)") },
+                        label = { Text("${schema.labelTugas} (${schema.weightTugas}%)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("form_tugas_input"),
                     )
+                    if (schema.weightKuis > 0) {
+                        OutlinedTextField(
+                            value = form.kuis,
+                            onValueChange = { v -> onUpdate { it.copy(kuis = v) } },
+                            label = { Text("${schema.labelKuis} (${schema.weightKuis}%)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("form_kuis_input"),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(
                         value = form.uts,
                         onValueChange = { v -> onUpdate { it.copy(uts = v) } },
-                        label = { Text("UTS (${weights.uts}%)") },
+                        label = { Text("${schema.labelUts} (${schema.weightUts}%)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
@@ -612,7 +640,7 @@ fun GradeFormDialog(
                     OutlinedTextField(
                         value = form.uas,
                         onValueChange = { v -> onUpdate { it.copy(uas = v) } },
-                        label = { Text("UAS (${weights.uas}%)") },
+                        label = { Text("${schema.labelUas} (${schema.weightUas}%)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier
