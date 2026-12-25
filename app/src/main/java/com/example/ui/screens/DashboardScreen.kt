@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -93,6 +94,7 @@ fun DashboardScreen(
     onSemesterFilterChange: (String) -> Unit,
     onEditStudent: (StudentGrade) -> Unit,
     onDismissError: () -> Unit,
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -113,6 +115,7 @@ fun DashboardScreen(
                     onSync = onSync,
                     onExportCsv = onExportCsv,
                     onOpenSetup = onOpenSetup,
+                    onLogout = onLogout,
                 )
             }
 
@@ -272,6 +275,7 @@ private fun DashboardHeaderCard(
     onSync: () -> Unit,
     onExportCsv: () -> Unit,
     onOpenSetup: () -> Unit,
+    onLogout: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -289,9 +293,11 @@ private fun DashboardHeaderCard(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                    text = stringResource(R.string.dashboard_subtitle),
+                    text = uiState.session?.let { "Admin: ${it.nama}" } ?: stringResource(R.string.dashboard_subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,6 +322,16 @@ private fun DashboardHeaderCard(
                         imageVector = if (uiState.settings.isConfigured) Icons.Rounded.Refresh else Icons.Rounded.Link,
                         contentDescription = stringResource(R.string.cd_sync_button),
                         tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(
+                    onClick = onLogout,
+                    modifier = Modifier.testTag("admin_logout_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Logout,
+                        contentDescription = "Keluar akun Admin",
+                        tint = MaterialTheme.colorScheme.error,
                     )
                 }
             }

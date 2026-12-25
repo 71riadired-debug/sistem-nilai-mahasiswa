@@ -48,13 +48,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.UserRole
 import com.example.ui.AppDestination
 import com.example.ui.MainViewModel
 import com.example.ui.UiEvent
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DeleteConfirmDialog
 import com.example.ui.screens.GradeFormDialog
+import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.SetupScreen
+import com.example.ui.screens.StudentPortalScreen
 import com.example.ui.screens.StudentsScreen
 import com.example.ui.theme.NilaiSheetTheme
 import kotlinx.coroutines.launch
@@ -110,11 +113,6 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Return to Dashboard when pressing back on secondary tabs
-    BackHandler(enabled = uiState.currentTab != AppDestination.DASHBOARD) {
-        viewModel.selectTab(AppDestination.DASHBOARD)
-    }
-
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
@@ -131,6 +129,71 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                 }
             }
         }
+    }
+
+    val session = uiState.session
+
+    // Unauthenticated flow: Login tabs (Mahasiswa / Admin) or Pre-login Setup GAS
+    if (session == null) {
+        BackHandler(enabled = uiState.showPreLoginSetup) {
+            viewModel.closePreLoginSetup()
+        }
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        ) { innerPadding ->
+            if (uiState.showPreLoginSetup) {
+                SetupScreen(
+                    uiState = uiState,
+                    onTestAndSave = viewModel::testAndSaveConnection,
+                    onDisconnect = viewModel::disconnectSheets,
+                    onSaveWeights = viewModel::saveWeights,
+                    onUpsertStudentAccount = viewModel::upsertStudentAccount,
+                    onShowMessage = { msg ->
+                        coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                    },
+                    onBackToLogin = viewModel::closePreLoginSetup,
+                    modifier = Modifier.padding(innerPadding),
+                )
+            } else {
+                LoginScreen(
+                    uiState = uiState,
+                    onSelectRole = viewModel::selectLoginRole,
+                    onLogin = viewModel::login,
+                    onSetupFirstAdmin = viewModel::setupFirstAdmin,
+                    onOpenSetup = viewModel::openPreLoginSetup,
+                    onRefreshStatus = viewModel::refreshAuthStatus,
+                    modifier = Modifier.padding(innerPadding),
+                )
+            }
+        }
+        return
+    }
+
+    // Authenticated Student flow: dedicated read-only personal grade portal
+    if (session.role == UserRole.STUDENT) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        ) { innerPadding ->
+            StudentPortalScreen(
+                uiState = uiState,
+                onRefresh = { viewModel.syncData(silent = false) },
+                onLogout = viewModel::logout,
+                modifier = Modifier.padding(innerPadding),
+            )
+        }
+        return
+    }
+
+    // Authenticated Admin flow: full 3-tab management workspace
+    BackHandler(enabled = uiState.currentTab != AppDestination.DASHBOARD) {
+        viewModel.selectTab(AppDestination.DASHBOARD)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -226,6 +289,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 onSemesterFilterChange = viewModel::setDashboardSemesterFilter,
                                 onEditStudent = viewModel::openEditForm,
                                 onDismissError = viewModel::dismissErrorBanner,
+                                onLogout = viewModel::logout,
                             )
 
                             AppDestination.STUDENTS -> StudentsScreen(
@@ -244,6 +308,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
                                 onTestAndSave = viewModel::testAndSaveConnection,
                                 onDisconnect = viewModel::disconnectSheets,
                                 onSaveWeights = viewModel::saveWeights,
+                                onUpsertStudentAccount = viewModel::upsertStudentAccount,
                                 onShowMessage = { msg ->
                                     coroutineScope.launch {
                                         snackbarHostState.showSnackbar(msg)
@@ -257,7 +322,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    // Add / Edit Modal Dialog
+    // Add / Edit Modal Dialog (Admin only)
     uiState.formState?.let { form ->
         GradeFormDialog(
             form = form,
@@ -268,7 +333,7 @@ fun NilaiSheetApp(viewModel: MainViewModel = viewModel()) {
         )
     }
 
-    // Delete Confirmation Dialog
+    // Delete Confirmation Dialog (Admin only)
     uiState.pendingDelete?.let { student ->
         DeleteConfirmDialog(
             student = student,

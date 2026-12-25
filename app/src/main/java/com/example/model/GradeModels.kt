@@ -69,6 +69,18 @@ enum class ConnectionState {
     ERROR,
 }
 
+enum class UserRole(val apiValue: String) {
+    ADMIN("ADMIN"),
+    STUDENT("STUDENT"),
+}
+
+data class AuthSession(
+    val sessionToken: String,
+    val username: String,
+    val nama: String,
+    val role: UserRole,
+)
+
 object GradeHelper {
 
     val GRADE_ORDER = listOf("A", "B", "C", "D", "E")

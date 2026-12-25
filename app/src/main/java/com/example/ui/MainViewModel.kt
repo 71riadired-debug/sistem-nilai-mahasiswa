@@ -9,12 +9,14 @@ import com.example.data.gas.GoogleSheetsApiClient
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppSettings
 import com.example.data.local.GradeCacheDatabase
+import com.example.model.AuthSession
 import com.example.model.ConnectionState
 import com.example.model.DashboardStats
 import com.example.model.GradeHelper
 import com.example.model.GradeWeights
 import com.example.model.SortOption
 import com.example.model.StudentGrade
+import com.example.model.UserRole
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -51,6 +53,18 @@ data class MainUiState(
     val currentTab: AppDestination = AppDestination.DASHBOARD,
     val settings: AppSettings = AppSettings(),
     val connectionState: ConnectionState = ConnectionState.NOT_CONFIGURED,
+    // Auth state (session token strictly held in memory)
+    val session: AuthSession? = null,
+    val selectedLoginRole: UserRole = UserRole.STUDENT,
+    val adminConfigured: Boolean? = null,
+    val isCheckingAuthStatus: Boolean = false,
+    val isAuthLoading: Boolean = false,
+    val authError: String? = null,
+    val showPreLoginSetup: Boolean = false,
+    val isSavingStudentAccount: Boolean = false,
+    val studentAccountStatus: String? = null,
+    val studentAccountIsError: Boolean = false,
+    // Sync & data state
     val isSyncing: Boolean = false,
     val errorBanner: String? = null,
     val allGrades: List<StudentGrade> = emptyList(),
@@ -134,7 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<UiEvent>()
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
 
-    private var hasAutoSynced = false
+    private var hasCheckedAuthStatus = false
 
     init {
         viewModelScope.launch {
@@ -147,24 +161,220 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val nextConn = when {
                             !settings.isConfigured -> ConnectionState.NOT_CONFIGURED
                             current.isSyncing -> ConnectionState.SYNCING
-                            current.connectionState == ConnectionState.CONNECTED -> ConnectionState.CONNECTED
                             current.errorBanner != null && cached.isNotEmpty() -> ConnectionState.OFFLINE_CACHE
                             current.errorBanner != null -> ConnectionState.ERROR
-                            cached.isNotEmpty() -> ConnectionState.OFFLINE_CACHE
                             else -> ConnectionState.CONNECTED
                         }
+                        // Only expose cached grades when authenticated
                         current.copy(
                             settings = settings,
-                            allGrades = cached,
+                            allGrades = if (current.session != null) cached else emptyList(),
                             connectionState = nextConn,
                         )
                     }
 
-                    if (!hasAutoSynced && settings.isConfigured) {
-                        hasAutoSynced = true
-                        syncData(silent = true)
+                    if (!hasCheckedAuthStatus && settings.isConfigured) {
+                        hasCheckedAuthStatus = true
+                        refreshAuthStatus()
                     }
                 }
+        }
+    }
+
+    fun selectLoginRole(role: UserRole) {
+        _uiState.update { it.copy(selectedLoginRole = role, authError = null) }
+    }
+
+    fun openPreLoginSetup() {
+        _uiState.update { it.copy(showPreLoginSetup = true, setupStatusMessage = null) }
+    }
+
+    fun closePreLoginSetup() {
+        _uiState.update { it.copy(showPreLoginSetup = false) }
+        if (_uiState.value.settings.isConfigured) {
+            refreshAuthStatus()
+        }
+    }
+
+    fun refreshAuthStatus() {
+        viewModelScope.launch {
+            val settings = repository.settingsFlow.first()
+            if (!settings.isConfigured) return@launch
+            _uiState.update { it.copy(isCheckingAuthStatus = true) }
+            when (val result = repository.checkAuthStatus(settings.webAppUrl, settings.apiToken)) {
+                is GasResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAuthStatus = false,
+                            adminConfigured = result.data,
+                            connectionState = ConnectionState.CONNECTED,
+                            authError = null,
+                        )
+                    }
+                }
+                is GasResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAuthStatus = false,
+                            connectionState = ConnectionState.ERROR,
+                            authError = result.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun setupFirstAdmin(username: String, nama: String, password: String) {
+        viewModelScope.launch {
+            val settings = repository.settingsFlow.first()
+            if (!settings.isConfigured) {
+                _uiState.update { it.copy(authError = "Hubungkan URL Web App Apps Script terlebih dahulu.") }
+                return@launch
+            }
+            if (username.trim().length < 3) {
+                _uiState.update { it.copy(authError = "Username Admin minimal 3 karakter.") }
+                return@launch
+            }
+            if (password.length < 6) {
+                _uiState.update { it.copy(authError = "Password Admin minimal 6 karakter.") }
+                return@launch
+            }
+            _uiState.update { it.copy(isAuthLoading = true, authError = null) }
+            when (val result = repository.setupFirstAdmin(settings, username, nama.ifBlank { username }, password)) {
+                is GasResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            session = result.data,
+                            adminConfigured = true,
+                            currentTab = AppDestination.DASHBOARD,
+                            authError = null,
+                            showPreLoginSetup = false,
+                        )
+                    }
+                    _events.emit(UiEvent.ShowMessage("Akun Admin aktif! Selamat datang, ${result.data.nama}."))
+                    syncData(silent = true)
+                }
+                is GasResult.Error -> {
+                    _uiState.update { it.copy(isAuthLoading = false, authError = result.message) }
+                }
+            }
+        }
+    }
+
+    fun login(role: UserRole, username: String, password: String) {
+        viewModelScope.launch {
+            val settings = repository.settingsFlow.first()
+            if (!settings.isConfigured) {
+                _uiState.update { it.copy(authError = "Hubungkan URL Web App Apps Script terlebih dahulu.") }
+                return@launch
+            }
+            if (username.isBlank() || password.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        authError = if (role == UserRole.ADMIN) {
+                            "Username dan password Admin wajib diisi."
+                        } else {
+                            "NIM dan password mahasiswa wajib diisi."
+                        },
+                    )
+                }
+                return@launch
+            }
+            _uiState.update { it.copy(isAuthLoading = true, authError = null) }
+            when (val result = repository.login(settings, role, username, password)) {
+                is GasResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isAuthLoading = false,
+                            session = result.data,
+                            currentTab = AppDestination.DASHBOARD,
+                            authError = null,
+                            showPreLoginSetup = false,
+                            allGrades = emptyList(),
+                        )
+                    }
+                    _events.emit(UiEvent.ShowMessage("Selamat datang, ${result.data.nama}!"))
+                    syncData(silent = true)
+                }
+                is GasResult.Error -> {
+                    _uiState.update { it.copy(isAuthLoading = false, authError = result.message) }
+                }
+            }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            val current = _uiState.value
+            val session = current.session ?: return@launch
+            repository.logout(current.settings, session.sessionToken)
+            _uiState.update {
+                it.copy(
+                    session = null,
+                    allGrades = emptyList(),
+                    currentTab = AppDestination.DASHBOARD,
+                    errorBanner = null,
+                    formState = null,
+                    pendingDelete = null,
+                    studentAccountStatus = null,
+                    searchQuery = "",
+                    selectedGradeFilter = MainUiState.FILTER_ALL,
+                    dashboardCourseFilter = MainUiState.FILTER_ALL,
+                    dashboardSemesterFilter = MainUiState.FILTER_ALL,
+                )
+            }
+            _events.emit(UiEvent.ShowMessage("Anda telah keluar dari akun."))
+        }
+    }
+
+    fun upsertStudentAccount(nim: String, nama: String, password: String) {
+        viewModelScope.launch {
+            val current = _uiState.value
+            val session = current.session ?: return@launch
+            if (session.role != UserRole.ADMIN) return@launch
+            if (nim.isBlank() || nama.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        studentAccountStatus = "NIM dan nama mahasiswa wajib diisi.",
+                        studentAccountIsError = true,
+                    )
+                }
+                return@launch
+            }
+            if (password.length < 6) {
+                _uiState.update {
+                    it.copy(
+                        studentAccountStatus = "Password minimal 6 karakter.",
+                        studentAccountIsError = true,
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(isSavingStudentAccount = true, studentAccountStatus = null) }
+            when (val result = repository.upsertStudentAccount(current.settings, session.sessionToken, nim, nama, password)) {
+                is GasResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isSavingStudentAccount = false,
+                            studentAccountStatus = result.message,
+                            studentAccountIsError = false,
+                        )
+                    }
+                    _events.emit(UiEvent.ShowMessage(result.message))
+                }
+                is GasResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isSavingStudentAccount = false,
+                            studentAccountStatus = result.message,
+                            studentAccountIsError = true,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -198,11 +408,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncData(silent: Boolean = false) {
         viewModelScope.launch {
+            val current = _uiState.value
             val settings = repository.settingsFlow.first()
+            val session = current.session ?: return@launch
             if (!settings.isConfigured) {
                 if (!silent) {
                     _events.emit(UiEvent.ShowMessage("Silakan atur URL Web App Google Apps Script terlebih dahulu."))
-                    _uiState.update { it.copy(currentTab = AppDestination.SETUP) }
                 }
                 return@launch
             }
@@ -215,7 +426,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
 
-            when (val result = repository.syncFromSheets(settings.webAppUrl, settings.apiToken)) {
+            when (val result = repository.syncFromSheets(settings.webAppUrl, settings.apiToken, session)) {
                 is GasResult.Success -> {
                     _uiState.update {
                         it.copy(
@@ -229,11 +440,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 is GasResult.Error -> {
-                    _uiState.update { current ->
-                        current.copy(
+                    if (result.message.contains("Sesi tidak valid", ignoreCase = true)) {
+                        _events.emit(UiEvent.ShowMessage(result.message))
+                        logout()
+                        return@launch
+                    }
+                    _uiState.update { state ->
+                        state.copy(
                             isSyncing = false,
                             errorBanner = result.message,
-                            connectionState = if (current.allGrades.isNotEmpty()) {
+                            connectionState = if (state.allGrades.isNotEmpty()) {
                                 ConnectionState.OFFLINE_CACHE
                             } else {
                                 ConnectionState.ERROR
@@ -260,11 +476,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             when (val result = repository.testAndSaveConnection(url, token)) {
                 is GasResult.Success -> {
+                    hasCheckedAuthStatus = true
                     _uiState.update {
                         it.copy(
                             isTestingConnection = false,
                             connectionState = ConnectionState.CONNECTED,
+                            adminConfigured = result.data,
                             errorBanner = null,
+                            authError = null,
                             setupStatusMessage = result.message,
                             setupIsError = false,
                         )
@@ -287,11 +506,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectSheets() {
         viewModelScope.launch {
             repository.disconnect()
-            hasAutoSynced = false
+            hasCheckedAuthStatus = false
             _uiState.update {
                 it.copy(
+                    session = null,
+                    allGrades = emptyList(),
+                    adminConfigured = null,
                     connectionState = ConnectionState.NOT_CONFIGURED,
                     errorBanner = null,
+                    authError = null,
                     setupStatusMessage = "Koneksi diputuskan & cache lokal dibersihkan.",
                     setupIsError = false,
                     dashboardCourseFilter = MainUiState.FILTER_ALL,
@@ -318,13 +541,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAddForm() {
         val state = _uiState.value
-        if (!state.settings.isConfigured) {
-            viewModelScope.launch {
-                _events.emit(UiEvent.ShowMessage("Hubungkan Google Apps Script terlebih dahulu untuk menambah data."))
-                _uiState.update { it.copy(currentTab = AppDestination.SETUP) }
-            }
-            return
-        }
+        if (state.session?.role != UserRole.ADMIN) return
         val defaultSemester = state.allGrades.firstOrNull()?.semester.orEmpty()
         val defaultCourse = state.allGrades.firstOrNull()?.mataKuliah.orEmpty()
         _uiState.update {
@@ -338,6 +555,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openEditForm(item: StudentGrade) {
+        if (_uiState.value.session?.role != UserRole.ADMIN) return
         _uiState.update {
             it.copy(
                 formState = GradeFormState(
@@ -367,6 +585,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitForm() {
         val current = _uiState.value
+        val session = current.session ?: return
+        if (session.role != UserRole.ADMIN) return
         val form = current.formState ?: return
         val nim = form.nim.trim()
         val nama = form.nama.trim()
@@ -396,6 +616,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = if (form.isEditing) {
                 repository.updateGrade(
                     settings = current.settings,
+                    sessionToken = session.sessionToken,
                     id = form.editingId.orEmpty(),
                     nim = nim,
                     nama = nama,
@@ -408,6 +629,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 repository.addGrade(
                     settings = current.settings,
+                    sessionToken = session.sessionToken,
                     nim = nim,
                     nama = nama,
                     mataKuliah = mk,
@@ -439,6 +661,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun requestDelete(item: StudentGrade) {
+        if (_uiState.value.session?.role != UserRole.ADMIN) return
         _uiState.update { it.copy(pendingDelete = item) }
     }
 
@@ -448,10 +671,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmDelete() {
         val current = _uiState.value
+        val session = current.session ?: return
         val item = current.pendingDelete ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isDeleting = true) }
-            when (val result = repository.deleteGrade(current.settings, item)) {
+            when (val result = repository.deleteGrade(current.settings, session, item)) {
                 is GasResult.Success -> {
                     _uiState.update {
                         it.copy(

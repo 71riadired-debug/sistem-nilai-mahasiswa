@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Tune
@@ -70,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.gas.AppsScriptBlueprint
+import com.example.model.UserRole
 import com.example.ui.MainUiState
 import com.example.ui.components.ConnectionStatusBadge
 import com.example.ui.components.SectionHeader
@@ -89,7 +94,9 @@ fun SetupScreen(
     onTestAndSave: (url: String, token: String) -> Unit,
     onDisconnect: () -> Unit,
     onSaveWeights: (tugas: Int, uts: Int, uas: Int) -> Unit,
+    onUpsertStudentAccount: (nim: String, nama: String, password: String) -> Unit,
     onShowMessage: (String) -> Unit,
+    onBackToLogin: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -138,17 +145,45 @@ fun SetupScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = stringResource(R.string.setup_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (onBackToLogin != null) {
+                                IconButton(
+                                    onClick = onBackToLogin,
+                                    modifier = Modifier.testTag("setup_back_to_login_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Kembali ke Login",
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.setup_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
                         ConnectionStatusBadge(state = uiState.connectionState)
                     }
                     Text(
                         text = stringResource(R.string.setup_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Student Account Management (Admin only)
+            if (uiState.session?.role == UserRole.ADMIN) {
+                item {
+                    StudentAccountManagerCard(
+                        isSaving = uiState.isSavingStudentAccount,
+                        statusMessage = uiState.studentAccountStatus,
+                        isError = uiState.studentAccountIsError,
+                        onSaveAccount = onUpsertStudentAccount,
                     )
                 }
             }
@@ -740,4 +775,124 @@ private fun FormulaCopyRow(
         }
     }
 }
+
+@Composable
+private fun StudentAccountManagerCard(
+    isSaving: Boolean,
+    statusMessage: String?,
+    isError: Boolean,
+    onSaveAccount: (nim: String, nama: String, password: String) -> Unit,
+) {
+    var nim by remember { mutableStateOf("") }
+    var nama by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SectionHeader(
+                title = "Buat / Reset Akun Login Mahasiswa",
+                trailing = {
+                    Icon(
+                        Icons.Rounded.ManageAccounts,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+            )
+            Text(
+                text = "Akun disimpan ke tab sheet \"Akun\" menggunakan hash SHA-256 + salt. Jika NIM sudah terdaftar, password akan diperbarui.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = nim,
+                onValueChange = { nim = it },
+                label = { Text("NIM Mahasiswa") },
+                leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manage_student_nim_input"),
+            )
+            OutlinedTextField(
+                value = nama,
+                onValueChange = { nama = it },
+                label = { Text("Nama Mahasiswa") },
+                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manage_student_name_input"),
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("Password (min. 6 karakter)") },
+                leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                trailingIcon = {
+                    IconButton(onClick = { showPassword = !showPassword }) {
+                        Icon(
+                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
+                        )
+                    }
+                },
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("manage_student_password_input"),
+            )
+
+            if (statusMessage != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = if (isError) GradeEContainer else GradeAContainer,
+                ) {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isError) GradeE else GradeA,
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    onSaveAccount(nim, nama, password)
+                    password = ""
+                },
+                enabled = !isSaving && nim.isNotBlank() && nama.isNotBlank() && password.length >= 6,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_student_account_button"),
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text("Simpan Akun Mahasiswa")
+                }
+            }
+        }
+    }
+}
+
 

@@ -6,8 +6,10 @@ import com.example.data.local.AppPreferences
 import com.example.data.local.AppSettings
 import com.example.data.local.CachedGradeEntity
 import com.example.data.local.GradeCacheDao
+import com.example.model.AuthSession
 import com.example.model.GradeWeights
 import com.example.model.StudentGrade
+import com.example.model.UserRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
@@ -27,37 +29,99 @@ class GradeRepository(
 
     fun isValidGasUrl(url: String): Boolean = apiClient.isValidGasUrl(url)
 
-    suspend fun syncFromSheets(
-        webAppUrl: String,
-        apiToken: String,
-    ): GasResult<List<StudentGrade>> {
-        return when (val result = apiClient.fetchGrades(webAppUrl, apiToken)) {
-            is GasResult.Success -> {
-                val records = result.data.first
-                cacheDao.replaceAll(records.map { CachedGradeEntity.fromDomain(it) })
-                preferences.updateLastSynced(formatCurrentTimestamp())
-                GasResult.Success(records, result.message)
-            }
-            is GasResult.Error -> result
-        }
+    suspend fun checkAuthStatus(webAppUrl: String, apiToken: String): GasResult<Boolean> {
+        return apiClient.fetchAuthStatus(webAppUrl, apiToken)
     }
 
     suspend fun testAndSaveConnection(
         webAppUrl: String,
         apiToken: String,
-    ): GasResult<List<StudentGrade>> {
+    ): GasResult<Boolean> {
         val cleanUrl = webAppUrl.trim()
         val cleanToken = apiToken.trim()
         if (!apiClient.isValidGasUrl(cleanUrl)) {
             return GasResult.Error("URL harus diawali https://script.google.com/macros/s/ dan berakhiran /exec")
         }
-        return when (val result = apiClient.fetchGrades(cleanUrl, cleanToken)) {
+        return when (val result = apiClient.fetchAuthStatus(cleanUrl, cleanToken)) {
             is GasResult.Success -> {
                 preferences.saveConnection(cleanUrl, cleanToken)
+                GasResult.Success(
+                    data = result.data,
+                    message = if (result.data) {
+                        "Terhubung! Akun Admin sudah aktif, silakan login."
+                    } else {
+                        "Terhubung! Belum ada Admin — silakan buat akun Admin pertama di layar Login."
+                    },
+                )
+            }
+            is GasResult.Error -> result
+        }
+    }
+
+    suspend fun setupFirstAdmin(
+        settings: AppSettings,
+        username: String,
+        nama: String,
+        password: String,
+    ): GasResult<AuthSession> {
+        return apiClient.setupFirstAdmin(
+            webAppUrl = settings.webAppUrl,
+            apiToken = settings.apiToken,
+            username = username,
+            nama = nama,
+            password = password,
+        )
+    }
+
+    suspend fun login(
+        settings: AppSettings,
+        role: UserRole,
+        username: String,
+        password: String,
+    ): GasResult<AuthSession> {
+        return apiClient.login(
+            webAppUrl = settings.webAppUrl,
+            apiToken = settings.apiToken,
+            role = role,
+            username = username,
+            password = password,
+        )
+    }
+
+    suspend fun logout(settings: AppSettings, sessionToken: String) {
+        apiClient.logout(settings.webAppUrl, settings.apiToken, sessionToken)
+        cacheDao.clearAll()
+    }
+
+    suspend fun upsertStudentAccount(
+        settings: AppSettings,
+        sessionToken: String,
+        nim: String,
+        nama: String,
+        password: String,
+    ): GasResult<Unit> {
+        return apiClient.upsertStudentAccount(
+            webAppUrl = settings.webAppUrl,
+            apiToken = settings.apiToken,
+            sessionToken = sessionToken,
+            nim = nim,
+            nama = nama,
+            password = password,
+        )
+    }
+
+    suspend fun syncFromSheets(
+        webAppUrl: String,
+        apiToken: String,
+        session: AuthSession,
+    ): GasResult<List<StudentGrade>> {
+        val isStudent = session.role == UserRole.STUDENT
+        return when (val result = apiClient.fetchGrades(webAppUrl, apiToken, session.sessionToken, studentOnly = isStudent)) {
+            is GasResult.Success -> {
                 val records = result.data.first
                 cacheDao.replaceAll(records.map { CachedGradeEntity.fromDomain(it) })
                 preferences.updateLastSynced(formatCurrentTimestamp())
-                GasResult.Success(records, "Terhubung! ${records.size} baris data disinkronkan.")
+                GasResult.Success(records, result.message)
             }
             is GasResult.Error -> result
         }
@@ -74,6 +138,7 @@ class GradeRepository(
 
     suspend fun addGrade(
         settings: AppSettings,
+        sessionToken: String,
         nim: String,
         nama: String,
         mataKuliah: String,
@@ -85,6 +150,7 @@ class GradeRepository(
         val result = apiClient.createGrade(
             webAppUrl = settings.webAppUrl,
             apiToken = settings.apiToken,
+            sessionToken = sessionToken,
             nim = nim,
             nama = nama,
             mataKuliah = mataKuliah,
@@ -103,6 +169,7 @@ class GradeRepository(
 
     suspend fun updateGrade(
         settings: AppSettings,
+        sessionToken: String,
         id: String,
         nim: String,
         nama: String,
@@ -115,6 +182,7 @@ class GradeRepository(
         val result = apiClient.updateGrade(
             webAppUrl = settings.webAppUrl,
             apiToken = settings.apiToken,
+            sessionToken = sessionToken,
             id = id,
             nim = nim,
             nama = nama,
@@ -134,15 +202,17 @@ class GradeRepository(
 
     suspend fun deleteGrade(
         settings: AppSettings,
+        session: AuthSession,
         item: StudentGrade,
     ): GasResult<Unit> {
         val result = apiClient.deleteGrade(
             webAppUrl = settings.webAppUrl,
             apiToken = settings.apiToken,
+            sessionToken = session.sessionToken,
             id = item.id,
         )
         if (result is GasResult.Success) {
-            syncFromSheets(settings.webAppUrl, settings.apiToken)
+            syncFromSheets(settings.webAppUrl, settings.apiToken, session)
         }
         return result
     }
